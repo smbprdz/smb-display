@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="#como-compilar"><img src="https://img.shields.io/badge/preview-0.4.0-ff1b8d?style=flat-square" alt="Prévia 0.4.0"></a>
+  <a href="#como-compilar"><img src="https://img.shields.io/badge/v0.4.0-ff1b8d?style=flat-square" alt="Prévia 0.4.0"></a>
   <img src="https://img.shields.io/badge/Windows-11%20x64-27669e?style=flat-square" alt="Windows 11 x64">
   <a href="src"><img src="https://img.shields.io/badge/C%2B%2B20-Win32-5346aa?style=flat-square" alt="C++20 e Win32"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-168565?style=flat-square" alt="Licença MIT para o código"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/smbprdz/smb-display/archive/refs/heads/main.zip"><strong>Código-fonte (ZIP)</strong></a> ·
+  <a href="https://github.com/smbprdz/smb-display/archive/refs/heads/main.zip" title="Baixar o código-fonte em ZIP"><strong>Baixar código</strong></a> ·
   <a href="#como-compilar">Compilar</a> ·
-  <a href="#primeiro-uso">Calibrar</a> ·
+  <a href="#primeiro-uso">Guia</a> ·
   <a href="README.en.md">English</a>
 </p>
 

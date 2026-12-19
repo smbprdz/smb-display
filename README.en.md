@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="#build-from-source"><img src="https://img.shields.io/badge/preview-0.4.0-ff1b8d?style=flat-square" alt="Preview 0.4.0"></a>
+  <a href="#build-from-source"><img src="https://img.shields.io/badge/v0.4.0-ff1b8d?style=flat-square" alt="Preview 0.4.0"></a>
   <img src="https://img.shields.io/badge/Windows-11%20x64-27669e?style=flat-square" alt="Windows 11 x64">
   <a href="src"><img src="https://img.shields.io/badge/C%2B%2B20-Win32-5346aa?style=flat-square" alt="C++20 and Win32"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-168565?style=flat-square" alt="MIT license for the code"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/smbprdz/smb-display/archive/refs/heads/main.zip"><strong>Source code (ZIP)</strong></a> ·
+  <a href="https://github.com/smbprdz/smb-display/archive/refs/heads/main.zip" title="Download the source code as a ZIP file"><strong>Source ZIP</strong></a> ·
   <a href="#build-from-source">Build</a> ·
   <a href="#first-run">First run</a> ·
   <a href="README.md">Português</a>
