@@ -1,0 +1,146 @@
+SMB Display 0.4.0
+SIMBAproduz • Prévia portátil para Windows 11 x64
+
+EDITAR A MESA
+
+1. Pressione Ctrl + Alt + F8 ou clique no ícone perto do relógio.
+   O menu da bandeja também oferece Editar mesa.
+
+2. No Mapa da mesa, arraste o retângulo listrado do notebook para cobrir
+   tudo que ele esconde na outra tela. Use as alças brancas para ajustar
+   os lados e os cantos. A posição vale para todos os perfis.
+
+3. No mesmo mapa, clique em uma zona colorida para ajustá-la. Arraste o
+   meio para mover ou as alças para redimensionar. Cada seleção muda os
+   controles à direita. Os botões numerados abaixo do mapa ajudam quando
+   uma zona está atrás de outra. O botão direito abre a lista da tela.
+   Tela do notebook mostra as zonas dentro da tela da frente. Use H para
+   voltar ao retângulo que marca a posição física do notebook.
+
+4. Para criar uma zona, clique em Desenhar zona e arraste entre dois
+   cantos de uma região visível. Confira as guias em tamanho real.
+   Tudo pode ser ajustado pelo mapa se parte da TV estiver escondida.
+
+5. Aplicar tudo salva a posição, as zonas e os ajustes. Cancelar descarta
+   o rascunho. Ctrl + Z desfaz a última alteração de qualquer tipo.
+   Versão anterior recupera no editor a alteração aplicada anteriormente
+   nesta execução. Confira a prévia antes de aplicar de novo.
+
+A edição pausa o cursor personalizado e o encaixe. Ao aplicar ou cancelar,
+o programa tenta retomar o que estava ativo, se a mesa ainda for válida.
+Uma sessão antes suspensa continua suspensa. A emergência tem prioridade.
+Alterar os atalhos do editor ou da emergência exige reativação manual.
+
+ENCAIXAR UMA JANELA
+
+Com o ícone verde e o encaixe ligado no perfil, segure Shift e arraste a
+janela pela barra de título. Espere a zona se destacar. Solte o mouse
+dentro dela e só então solte Shift. Soltar Shift primeiro cancela a prévia.
+Se mais de uma zona contiver o ponteiro, a menor tem prioridade.
+
+Ctrl + Alt + Shift + 1 a 9    Enviar a janela ativa à zona numerada
+Ctrl + Alt + Shift + 0        Restaurar a posição anterior quando disponível
+Ctrl + Alt + F8               Editar mesa
+Ctrl + Alt + Shift + F10      Suspender imediatamente e confirmar emergência
+
+Use os números da fileira superior. Os atalhos de zonas são configuráveis
+em Perfis. Os atalhos da mesa e da emergência ficam em Opções.
+Se você os personalizou, use as combinações exibidas no aplicativo.
+
+ATALHOS DENTRO DO EDITOR
+
+H                     Selecionar a posição física do notebook
+1 / 2                 Mapa da mesa / Tela do notebook
+N                     Desenhar uma zona
+R                     Redesenhar a posição do notebook
+B                     Desenhar um bloqueio adicional
+P                     Entrar ou sair da simulação
+F                     Alternar mapa e tela cheia
+Tab / Shift + Tab     Próximo item / item anterior nesta tela
+F2                    Renomear a zona selecionada
+Setas                 Mover 1 pixel. Com Shift, mover 10 pixels
+Ctrl + setas          Ajustar a borda direita ou inferior
+Alt no arrasto        Ignorar o ímã
+Ctrl + clique         Selecionar várias zonas
+Ctrl + A              Selecionar todas as zonas da tela
+Ctrl + D              Duplicar a zona
+Ctrl + Z / Ctrl + Y   Desfazer / refazer
+Delete                Excluir zonas desbloqueadas ou um bloqueio extra
+Esc                   Cancelar gesto, prévia, tela cheia ou edição
+Enter                 Aplicar tudo se o desenho for válido
+
+CURSOR E PRIMEIRO TESTE
+
+A partida manual de uma nova sessão começa suspensa. O ícone cinza com
+pausa indica que o Windows controla o mouse sem transposição.
+
+• Em Opções, confira as telas Atrás e À frente. Use o ajuste fino da
+  seleção para mudar cada borda. Shift com − ou + ajusta dez pixels.
+• Em Cursor, escolha as passagens pela esquerda, direita e topo. Regule a
+  velocidade na tela de trás, a pressão exigida e o anti-retorno. O ajuste
+  de velocidade global do Windows é preservado.
+• Use Simular ou P e arraste o ponto pelo mapa, nos dois sentidos. Confira
+  o contador de passagens. As setas também movem o ponto. P sai da prévia.
+• Para ensaiar com o mouse real, pressione a emergência por um instante.
+  Confira a confirmação no rodapé. O motor continua suspenso até você
+  escolher Teste real 15 s. O painel volta ao terminar o teste.
+• Salve com Aplicar tudo. Para ativar manualmente sem limite de tempo,
+  clique com o botão direito no ícone da bandeja e escolha Ativar cursor.
+  Confira o aviso e confirme. Para interromper, use Suspender ou a
+  emergência, inclusive durante a edição.
+• Em Opções, adicione nomes de executáveis à lista de pausa e mantenha
+  a proteção de tela cheia para jogos. Restaurar calibração padrão repõe
+  posição e ajustes de movimento. Os perfis são preservados.
+
+ZONAS E PERFIS
+
+• Selecione o notebook para conferir Adaptar zonas ao notebook. A opção
+  vale para o perfil atual. As âncoras determinam como as zonas acompanham
+  as mudanças. O editor avisa sobre conflitos inclusive em outros perfis.
+  Zonas em conflito mantêm o desenho e ficam indisponíveis para encaixe.
+• Use + Bloqueio para outras obstruções. Até 16 são admitidas. Corrija
+  qualquer conflito com uma passagem ativa antes de aplicar.
+• Selecione uma zona para mudar nome, cor, âncora, proporção e bloqueio.
+  Bloquear protege a edição. Use Ctrl + clique para unir duas vizinhas
+  que formem um retângulo ou para distribuir as larguras ou alturas.
+  Duplicar procura espaço livre e pode repartir a área original.
+• Em Encaixe, escolha o modificador, as margens, o espaçamento, a
+  transparência, a restauração ao retirar e a maximização na zona.
+  Reposicionar atua apenas nas janelas acompanhadas que permanecem no
+  lugar esperado. Memorizar guarda o nome do executável e a zona.
+• Perfis permite criar, renomear, duplicar, importar, exportar e excluir
+  layouts. Os modelos iniciais são Geral, Live, Edição, Desenvolvimento
+  e Gameplay. Gameplay começa com o encaixe desativado, independentemente
+  das passagens do cursor. Exportar retira as associações de aplicativos.
+
+INÍCIO AUTOMÁTICO E DIAGNÓSTICO
+
+• Iniciar com o Windows cria um atalho na pasta Inicializar deste usuário.
+  Desmarque a opção antes de mover a pasta do aplicativo.
+• Ativar o cursor na mesa reconhecida permite ativação no login, depois
+  de verificar as telas, a calibração salva e os atalhos. Desmarcar essa
+  opção mantém o início automático apenas na bandeja.
+• Desconectar uma tela suspende o motor. Ao reconhecer a mesma mesa, a
+  sessão automática pode retomar. A pausa voluntária ou de emergência
+  impede a retomada nesta sessão até nova ativação manual.
+• Diagnóstico na bandeja suspende a operação e mostra o estado anterior.
+  O comando --estado permite consultar sem pausar. Sair fecha a execução
+  atual e preserva sua escolha para o próximo login.
+
+DADOS E LIMITES
+
+SMBDisplay.json guarda a calibração. SMBDisplay.zonas.<mesa>.json guarda os
+perfis da combinação de telas. As cópias .bak preservam versões anteriores.
+Mantenha estes arquivos, inclusive qualquer .pending, na pasta gravável do
+programa. Para compartilhar um layout, use Exportar no painel Perfis.
+
+A prévia atua em um par de telas por vez. Mantenha o programa suspenso em
+jogos de captura exclusiva, sessões protegidas e aplicativos incompatíveis.
+Se houver conflito com outro organizador, deixe apenas um deles ativo.
+
+O encaixe depende do arrasto normal do Windows. Janelas com tamanho mínimo
+maior que a zona, diálogos, programas elevados ou com redimensionamento
+próprio podem recusar o ajuste. Amplie a zona ou reduza margens e intervalos.
+No Windows Terminal, arraste pela parte vazia da barra ao lado das abas.
+A grade de texto pode arredondar as dimensões. Prefira uma janela comum
+do Terminal quando o SMB Display estiver em execução normal.
