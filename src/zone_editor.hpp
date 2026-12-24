@@ -11,7 +11,9 @@ constexpr UINT wmZonesFailed=WM_APP+101;
 enum class Action : int {
     Nil, Close, Cancel, Apply, Undo, Redo, Rear, Front, Profile, New, Copy, Rename, Delete, Import, Export,
     Presets, DrawZone, Magnetic, SelectAll, Clear, Focus,
-    TabZone, TabCursor, TabLayout, TabProfiles, TabOptions,
+    TabZone, TabCursor, TabLayout, TabProfiles, TabOptions, TabDesks, TabDocks, TabPhotos,
+    DeskMenu, DeskCopy, DeskRename, DeskDelete, Recognize, PickExtra, PickHost, ExtraZones,
+    DockLeft, DockRight, DockTop, DockBottom, NativeDock, PickBand, PhotoPrint, PhotoMacro,
     Next, Previous, Name, Lock, Color, AnchorType, Aspect,
     SplitX, SplitY, Join, CopyZone, Erase, EqualX, EqualY, Pick,
     Active, ModifierType, GapDown, GapUp, PadDown, PadUp, OpacityDown, OpacityUp,
@@ -20,7 +22,7 @@ enum class Action : int {
     LeftLess, LeftMore, TopLess, TopMore, RightLess, RightMore, BottomLess, BottomMore,
     PassLeft, PassRight, PassTop, GainLess, GainMore, ForceLess, ForceMore, LockLess, LockMore,
     Raw, PauseFull, PauseApp, NextApp, RemoveApp, StopHotkey, PickRear, PickFront,
-    Simulate, Trial, FirstSwatch=300, QuickZone=400
+    Simulate, Trial, ApplyAndStart, FirstSwatch=300, QuickZone=400
 };
 struct Control {Rect r;Action action;};
 struct DeskState {
@@ -32,6 +34,7 @@ struct SelectionState : DeskState {
     // -1 means zones. A physical layer and zone selection are mutually exclusive.
     int layer=-1;
     bool front=false;
+    std::string surfaceId;
     std::vector<unsigned> selection;
 };
 struct Drag {
@@ -66,7 +69,16 @@ public:
     Rect map{};
     std::vector<Control> controls;
     bool hasUndoApplied=false,confirmed=false,wasActive=false;
+    bool canStart() const {return confirmed && liveKeys==setup.prefs.keys;}
+    Action primary() const {return canStart() && !wasActive ? Action::ApplyAndStart : Action::Apply;}
     size_t appIndex=0;
+    std::string extraId;
+    unsigned photoMask=0;
+    const Screen* extraScreen() const;
+    Dock currentDock() const;
+    void setDock(Dock);
+    void editVersion(Action,std::wstring name={},size_t index=0);
+    void detect(const std::vector<Rect>& frames);
     std::optional<Preview> preview;
     Shortcuts liveKeys{};
     explicit Draft(Settings settings,Screens screens,Book profiles);
@@ -90,7 +102,7 @@ public:
     void adjustPhysical(int handle,int dx,int dy);
     Profile& profile(){return book.profile();}
     const Profile& profile() const{return book.profile();}
-    const Surface& surface() const {return desk.get(front);}
+    const Surface& surface() const {return desk.get(front,surfaceId);}
     unsigned id() const {return selection.empty()?0:selection.front();}
     const Zone* selected() const {return lookup(profile(),id());}
     Zone* selected(){return lookup(profile(),id());}
@@ -126,7 +138,7 @@ class Studio : public std::enable_shared_from_this<Studio> {
     HWND owner_{},panel_{},overlay_{},capture_{};
     ULONG_PTR token_{};
     double scale_=1.;
-    Action pressed_=Action::Nil;
+    Action pressed_=Action::Nil,posted_=Action::Nil;
     bool moving_=false,ending_=false;
     Point offset_{};
     Draft ui_;
@@ -151,9 +163,16 @@ public:
     ~Studio();
     Studio(const Studio&)=delete;
     Studio& operator=(const Studio&)=delete;
+    bool consume(Action action) noexcept {
+        if(!ending_ || action==Action::Nil || posted_!=action)return false;
+        posted_=Action::Nil;return true;
+    }
     void open(bool present=true);
+    void startPage(Action page,unsigned mask=0) {ui_.photoMask=mask;ui_.action(page);refresh();}
+    void switchVersion(size_t index) {ui_.editVersion(Action::DeskMenu,{},index);arrange(true);}
     void focus();
     HWND panel() const {return panel_;}
+    const Screens& screens() const {return ui_.monitors();}
     const Book& value() const {return ui_.book;}
     const Settings& calibration() const {return ui_.setup;}
     const DeskState& draft() const {return ui_;}

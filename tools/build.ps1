@@ -48,7 +48,7 @@ function Invoke-LinkNative([string]$Name, [string[]]$Units, [string]$System, [st
     $objects=@($Units | ForEach-Object {(Split-Path $_ -Leaf)+'.obj'})
     $flags=@('/nologo',"/out:$Name.exe","/subsystem:$System",'/machine:x64','/dynamicbase','/nxcompat','/guard:cf','/highentropyva','/incremental:no','/opt:ref','/opt:icf')
     if ($Configuration -eq 'Debug') {$flags+='/debug'}
-    & link.exe @flags @objects @Extra user32.lib gdi32.lib gdiplus.lib shcore.lib shell32.lib ole32.lib comctl32.lib advapi32.lib dwmapi.lib windowsapp.lib comdlg32.lib wtsapi32.lib uuid.lib
+    & link.exe @flags @objects @Extra user32.lib gdi32.lib gdiplus.lib shcore.lib shell32.lib ole32.lib comctl32.lib advapi32.lib dwmapi.lib msimg32.lib windowsapp.lib comdlg32.lib wtsapi32.lib uuid.lib
     if ($LASTEXITCODE) {throw "Falha ao vincular $Name."}
 }
 Push-Location -LiteralPath $out
@@ -58,8 +58,8 @@ try {
     $core=@('src\geometry','src\zones')
     $tests=@('tests\geometry_tests','tests\zones_tests')
     if ($Target -ne 'Geometry') {
-        $core+=@('src\displays','src\config','src\profiles','src\startup','src\safety','src\input','src\editor','src\ui','src\desk_edit','src\desk_store','src\zone_editor','src\zone_paint','src\zone_window','src\snap')
-        $tests+=@('tests\config_tests','tests\profile_tests','tests\safety_tests','tests\editor_tests','tests\studio_tests','tests\snap_tests')
+        $core+=@('src\displays','src\config','src\profiles','src\startup','src\safety','src\input','src\editor','src\ui','src\desk_edit','src\desk_store','src\recognition','src\photo','src\zone_editor','src\zone_paint','src\zone_window','src\snap')
+        $tests+=@('tests\config_tests','tests\profile_tests','tests\safety_tests','tests\editor_tests','tests\studio_tests','tests\snap_tests','tests\desk_tests')
     }
     $app=@('src\main','src\app')
     $units=$core

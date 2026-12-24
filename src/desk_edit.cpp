@@ -1,4 +1,5 @@
 #include "zone_editor.hpp"
+#include "recognition.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -32,6 +33,10 @@ void Draft::syncDesk() {
     desk.displays[0]={rear->area,rear->work,{layout.frame}};
     desk.displays[0].holes.insert(desk.displays[0].holes.end(),layout.extra.begin(),layout.extra.end());
     desk.displays[1]={frontScreen->area,frontScreen->work,{}};
+    populateExtras(desk,setup,screens_);
+    if(!surfaceId.empty() && desk.get(true,surfaceId).display.width()<=0) {
+        surfaceId.clear();front=false;layer=Notebook;selection.clear();
+    }
     if(front || layer>=int(desk.displays[0].holes.size()))layer=-1;
     if(isPhysical())selection.clear();
     if(appIndex>=setup.prefs.pauseApps.size())appIndex=0;
@@ -54,7 +59,7 @@ void Draft::previewDrag(Point p) {
 void Draft::selectPhysical(int index) {
     cancelGesture();cancelPreview();
     if(index<0 || index>=int(desk.get(false).holes.size()))return;
-    front=false;selection.clear();layer=index;tab=0;
+    front=false;surfaceId.clear();selection.clear();layer=index;tab=0;
 }
 void Draft::cycleAll(int dir) {
     if(front) {cycle(dir);tab=0;return;}
@@ -73,7 +78,7 @@ void Draft::changeDesk(DeskState next) {
     cancelGesture();cancelPreview();
     auto old=static_cast<const SelectionState&>(*this);
     static_cast<DeskState&>(*this)=std::move(next);
-    front=false;selection.clear();layer=Notebook;tab=0;
+    front=false;surfaceId.clear();selection.clear();layer=Notebook;tab=0;
     syncDesk();commit(std::move(old));
 }
 void Draft::setSetup(Settings next) {
@@ -89,7 +94,60 @@ void Draft::chooseMonitor(bool rear,size_t index) {
     if(key==screens_[index].id)return;
     if(other==screens_[index].id)std::swap(key,other);
     else key=screens_[index].id;
+    next.signature=pairKey(next,screens_);
+    std::erase_if(next.docks,[&](const Dock& d){return d.id==next.front || d.id==next.rear;});
+    suggestDocks(next,screens_);
     setSetup(std::move(next));
+}
+const Screen* Draft::extraScreen() const {
+    const Screen* fallback=nullptr;
+    for(const auto& screen:screens_) {
+        if(screen.id==setup.front || screen.id==setup.rear)continue;
+        if(screen.id==extraId)return &screen;
+        if(!fallback)fallback=&screen;
+    }
+    return fallback;
+}
+Dock Draft::currentDock() const {
+    if(auto screen=extraScreen()) {
+        if(auto dock=dockFor(setup,screen->id))return *dock;
+        return Dock{screen->id};
+    }
+    return {};
+}
+void Draft::setDock(Dock dock) {
+    auto next=setup;
+    if(!connectScreen(next,screens_,dock)) {
+        hint=issueText(Issue::Docking);return;
+    }
+    setSetup(std::move(next));
+    if(dock.edge!=Edge::None) {
+        surfaceId.clear();front=dock.front;selection.clear();layer=front?-1:Notebook;
+    }
+    tab=6;
+}
+void Draft::editVersion(Action a,std::wstring name,size_t index) {
+    DeskState next=*this;
+    bool ok=false;
+    if(a==Action::DeskMenu || a==Action::DeskDelete) {
+        ok=switchDesk(next.book,next.setup,screens_,index,a==Action::DeskDelete);
+        if(!ok){hint=L"Esta mesa precisa das telas e das medidas com que foi salva.";return;}
+    } else if(a==Action::DeskCopy && validity()==Issue::Ok)ok=copyDesk(next.book,next.setup,std::move(name));
+    else if(a==Action::DeskRename) {
+        if(name==book.deskName)return;
+        if(availableName(book,name)){next.book.deskName=std::move(name);ok=true;}
+    }
+    if(!ok){hint=L"Confira a mesa e use um nome exclusivo. Limite de 16 mesas.";return;}
+    changeDesk(std::move(next));tab=5;
+    hint=L"Revise o mapa. A mesa selecionada será a padrão ao salvar.";
+}
+void Draft::detect(const std::vector<Rect>& frames) {
+    if(validity()!=Issue::Ok){hint=issueText(validity());return;}
+    if(book.others.size()+1>=maxDesks){hint=L"Há 16 mesas. Exclua uma versão antes de reconhecer.";return;}
+    DeskState next=*this;
+    auto result=recognize(next.setup,next.book,screens_,frames);
+    if(result.count()){changeDesk(std::move(next));tab=5;}
+    hint=result.summary();
 }
 void Draft::chooseApp(std::wstring name) {
     auto next=setup;

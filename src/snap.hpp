@@ -1,6 +1,6 @@
 #pragma once
 #include "profiles.hpp"
-#include "safety.hpp"
+#include "input.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,6 +37,9 @@ struct DragGesture {
     Point cursor{};
     bool fromZoom=false,cancelled=false,shown=false,eligible=false,seenMove=false;
     ULONGLONG released{};
+    bool endSeen=false;
+    unsigned inspected=0;
+    bool tooSmall=false;
 };
 struct PendingMove {
     Assigned slot;
@@ -48,6 +51,8 @@ struct PendingMove {
 enum class Drop { Ignore, Restore, Snap };
 Drop decideDrop(const DragGesture&,bool enabled,bool down,bool modifierHeld,bool known,bool target,bool moved);
 bool modifierDown(Modifier);
+bool dropModifier(Modifier key,const std::optional<DropSample>& sample,bool live) noexcept;
+bool terminalIdentity(std::wstring_view cls,std::wstring_view exe) noexcept;
 bool isBorder(int hit) noexcept;
 bool terminalPeer(bool hostElevated,bool targetElevated,DWORD host,DWORD target,
                   bool sameUser,bool sameSession) noexcept;
@@ -60,22 +65,24 @@ bool fits(HWND w,Rect outer) noexcept;
 bool put(const WindowRef&,Rect outer,bool restoreZoom=true) noexcept;
 
 class HintWindows {
-    struct Item { HWND hwnd{};unsigned id{},color{};std::wstring text; bool bright=false;};
+    struct Item { HWND hwnd{};unsigned id{},color{};std::wstring text; bool bright=false,tooSmall=false;};
     std::vector<std::unique_ptr<Item>> items_;
     static LRESULT CALLBACK proc(HWND,UINT,WPARAM,LPARAM) noexcept;
     unsigned selected_=0;
+    bool tooSmall_=false;
 public:
     HintWindows()=default;
     HintWindows(const HintWindows&)=delete;
     HintWindows& operator=(const HintWindows&)=delete;
     ~HintWindows(){clear();}
     void clear() noexcept;
-    void show(const Desk&,const Profile&,unsigned choice,bool visible=true);
+    void show(const Desk&,const Profile&,unsigned choice,bool visible=true,bool tooSmall=false);
     size_t count() const noexcept {return items_.size();}
 };
 
 class Snap {
     const Safety& safety_;
+    DropCapture& release_;
     HWND owner_{};
     Desk desk_;
     Book book_;
@@ -92,6 +99,7 @@ class Snap {
     std::vector<WindowRef> opening_;
     std::vector<WindowRef> seen_;
     unsigned generation_{};
+    unsigned terminalSnaps_{};
     static thread_local Snap* observer_;
     static void CALLBACK observe(HWINEVENTHOOK,DWORD,HWND,LONG,LONG,DWORD,DWORD) noexcept;
     void begin(HWND);
@@ -112,7 +120,7 @@ class Snap {
     bool moveTo(const WindowRef&,unsigned id,bool manual,const DragGesture* dragged=nullptr);
     bool restore(const WindowRef&,std::optional<Point> mouse={});
 public:
-    explicit Snap(const Safety& channel):safety_(channel){}
+    Snap(const Safety& channel,DropCapture& release):safety_(channel),release_(release){}
     Snap(const Snap&)=delete;Snap& operator=(const Snap&)=delete;
     ~Snap(){close();}
     void configure(HWND owner,const Settings&,const Screens&,const Book&,const std::filesystem::path&);
@@ -126,5 +134,6 @@ public:
     const Book& settings()const {return book_;}
     void reflow();
     size_t tracked()const {return slots_.size();}
+    unsigned terminalSnaps()const {return terminalSnaps_;}
 };
 } // namespace smb::zones

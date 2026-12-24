@@ -45,7 +45,7 @@ void Safety::close() noexcept {
     if(ready_) CloseHandle(ready_);
     if(proof_) CloseHandle(proof_);
     if(answered_) CloseHandle(answered_);
-    autoTicket_=0;
+    autoTicket_=userTicket_=0;checked_=false;
     ready_=proof_=answered_=nullptr;tid_=0;available_=false;verified_=false;editing_=false;
     until_=0;
 }
@@ -59,7 +59,9 @@ bool Safety::start(HWND owner,Shortcuts keys,bool proofOnly) {
     if(!ready_||!proof_||!answered_) {close();return false;}
     try {thread_=std::thread([this](){run();});} catch(...) {close();return false;}
     if(WaitForSingleObject(ready_,5000)!=WAIT_OBJECT_0) {close();return false;}
-    return ready();
+    checked_=ready() && editorKey() && ping(ticket());
+    if(!checked_) {close();return false;}
+    return true;
 }
 void Safety::stop(Reason r,bool notify) noexcept {
     gate_.stop(r);until_=0;
@@ -73,19 +75,30 @@ bool Safety::ping(unsigned ticket) noexcept {
            ready() && editorKey() && !active() && gate_.generation()==ticket;
 }
 bool Safety::prepareResident(unsigned ticket) noexcept {
-    autoTicket_=0;
-    if(proofOnly_ || userHold_ || !ping(ticket) || userHold_) return false;
+    autoTicket_=userTicket_=0;
+    if(proofOnly_ || !responsive() || userHold_ || !ping(ticket) || userHold_) return false;
     autoTicket_=ticket;
+    return true;
+}
+bool Safety::prepareUser(unsigned ticket,bool trial) noexcept {
+    autoTicket_=userTicket_=0;
+    if(proofOnly_ || !responsive() || !ping(ticket))return false;
+    userTicket_=ticket;userTrial_=trial;
     return true;
 }
 bool Safety::arm(unsigned ticket,bool trial) noexcept {
     const bool automatic=autoTicket_!=0 && autoTicket_==ticket;
-    autoTicket_=0;
-    if(proofOnly_ || !ready() || !editorKey() || gate_.generation()!=ticket) return false;
-    if(automatic ? (trial || userHold_.load()) : !verified()) return false;
-    if(!automatic && !trial) userHold_=false;
+    const bool manual=userTicket_!=0 && userTicket_==ticket && userTrial_==trial;
+    autoTicket_=userTicket_=0;
+    if(proofOnly_ || !responsive() || gate_.generation()!=ticket) return false;
+    if(!manual && (!automatic || trial || userHold_.load()))return false;
     until_=trial?GetTickCount64()+15000:0;
-    if(!gate_.arm(ticket)) return false;
+    if(!gate_.arm(ticket)) {until_=0;return false;}
+    if(manual && !trial) {
+        userHold_=false;
+        // An emergency racing the arm must survive the acknowledgement.
+        if(gate_.generation()!=ticket) {userHold_=true;return false;}
+    }
     if(!PostThreadMessageW(tid_,wmTimerArm,0,0)) {stop(Reason::Fault);return false;}
     return active();
 }
@@ -123,12 +136,18 @@ void Safety::run() noexcept {
     UINT_PTR timer=0;
     while (!closing_ && GetMessageW(&msg,nullptr,0,0)>0) {
         if(msg.message==wmProbe) {
-            if(stopOk && editOk && msg.wParam==ticket() && !active() && chord(msg.lParam,a))
-                SetEvent(answered_);
+            // A second, disconnected latch verifies the stop path on this very
+            // thread. A probe never changes the live user's pause or arms input.
+            Latch check;
+            if(stopOk && editOk && msg.wParam==ticket() && !active() &&
+               chord(msg.lParam,a) && check.arm(check.generation())) {
+                check.stop(Reason::Emergency);
+                if(!check.active() && check.reason()==Reason::Emergency)SetEvent(answered_);
+            }
         } else if(msg.message==WM_HOTKEY && msg.wParam==emergencyId && stopOk && chord(msg.lParam,a)) {
             // Always disarm first. A synthetic proof can never authorize a real session.
-            userHold_=true;
             stop(Reason::Emergency,false);
+            userHold_=true;
             if(!proofOnly_ && (GetAsyncKeyState(int(a.key)) & 0x8000)) verified_=true;
             if(owner_) PostMessageW(owner_,wmState,0,0);
             SetEvent(proof_);

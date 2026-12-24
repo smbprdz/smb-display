@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace smb::zones {
 constexpr unsigned limit=32;
@@ -12,7 +13,7 @@ enum class Anchor : unsigned {
 };
 enum class Modifier : unsigned { Shift, Ctrl, Alt, None, Count };
 enum class Preset : unsigned { Columns, Header, Halves, Thirds, Empty };
-enum class Problem : unsigned { Ok, Outside, Hidden, Small, NoSpace, NoSelection, Locked, Full, Incompatible };
+enum class Problem : unsigned { Ok, Outside, Hidden, Small, NoSpace, NoSelection, Locked, Full, Incompatible, Disconnected };
 struct Surface {
     Rect display,work;
     std::vector<Rect> holes;
@@ -22,7 +23,13 @@ struct Surface {
 };
 struct Desk {
     std::array<Surface,2> displays;
-    const Surface& get(bool front) const noexcept {return displays[front?1:0];}
+    std::vector<std::pair<std::string,Surface>> extras;
+    const Surface& get(bool front,std::string_view id={}) const noexcept {
+        if(id.empty())return displays[front?1:0];
+        for(const auto& entry:extras)if(entry.first==id)return entry.second;
+        static const Surface disconnected{};
+        return disconnected;
+    }
     bool operator==(const Desk&) const = default;
 };
 struct Zone {
@@ -33,6 +40,9 @@ struct Zone {
     Anchor anchor=Anchor::Relative;
     Rect unit;       // normalized within the selected anchor rectangle
     Rect pixels;     // local pixel offsets for fixed edges and manual mode
+    // Nonempty only for a third or subsequent screen. Like the front
+    // surface, these displays are flat and have no notebook cut-out.
+    std::string extra;
     bool operator==(const Zone&) const = default;
 };
 struct Rule {
@@ -71,15 +81,15 @@ Zone* lookup(Profile&,unsigned id) noexcept;
 const Zone* at(const Profile&,const Desk&,Point,bool onlyUsable=true,unsigned skip=0) noexcept;
 int problems(const Profile&,const Desk&) noexcept;
 unsigned nextId(const Profile&) noexcept;
-unsigned add(Profile&,const Desk&,bool front,Rect,Anchor,std::wstring name={},unsigned ink=0);
+unsigned add(Profile&,const Desk&,bool front,Rect,Anchor,std::wstring name={},unsigned ink=0,std::string_view extra={});
 Problem split(Profile&,const Desk&,unsigned id,bool across,double fraction=.5);
 Problem merge(Profile&,const Desk&,unsigned id,unsigned other);
 Problem duplicate(Profile&,const Desk&,unsigned id,unsigned& created);
 Problem distribute(Profile&,const Desk&,const std::vector<unsigned>& ids,bool across);
 Problem remove(Profile&,unsigned id);
-void preset(Profile&,const Desk&,bool front,Preset);
+void preset(Profile&,const Desk&,bool front,Preset,std::string_view extra={});
 void changeAdaptation(Profile&,const Desk&,bool enabled);
-Rect magnet(const Profile&,const Desk&,bool front,unsigned id,Rect candidate,int handle,double radius);
+Rect magnet(const Profile&,const Desk&,bool front,unsigned id,Rect candidate,int handle,double radius,std::string_view extra={});
 std::wstring_view problemText(Problem);
 std::wstring_view anchorText(Anchor);
 std::wstring_view modifierText(Modifier);

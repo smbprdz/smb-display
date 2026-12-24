@@ -1,4 +1,5 @@
 #include "zone_editor.hpp"
+#include "recognition.hpp"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <dwmapi.h>
@@ -202,6 +203,8 @@ void Studio::profileFile(bool importing) {
                _wcsicmp(std::filesystem::path(path).extension().c_str(),L".json")) {
                 ui_.hint=L"Escolha outro nome de perfil com extensão .json.";return;
             }
+            bool extras=std::any_of(ui_.profile().items.begin(),ui_.profile().items.end(),[](const auto& z){return !z.extra.empty();});
+            if(extras && !confirm(panel_,L"Exportar apenas as zonas do par principal? As telas extras usam identificadores locais."))return;
             exportProfile(path,ui_.profile());ui_.hint=L"Perfil exportado sem dados dos aplicativos.";
         }
     } catch(...) {ui_.hint=L"Não foi possível ler ou gravar este perfil. Confira o arquivo.";}
@@ -211,6 +214,69 @@ void Studio::chooseAction(Action a) {
     auto& b=ui_.book;
     auto* z=ui_.selected();
     auto owner=ui_.full?overlay_:panel_;
+    if(a==A::DeskMenu) {
+        std::vector<W> names{b.deskName};
+        for(auto& saved:b.others)names.push_back(saved.name);
+        names.push_back(L"Gerenciar mesas...");
+        auto k=menu(owner,names,0);
+        if(k==0 || k==int(names.size())-1)ui_.action(A::TabDesks);
+        else if(k>0)ui_.editVersion(a,{},size_t(k-1));
+        return;
+    }
+    if(a==A::PickExtra) {
+        std::vector<W> names;std::vector<std::string> ids;
+        int index=-1;
+        for(auto& screen:ui_.monitors()) {
+            if(screen.id==ui_.setup.front || screen.id==ui_.setup.rear)continue;
+            if(&screen==ui_.extraScreen())index=int(ids.size());
+            ids.push_back(screen.id);
+            names.push_back(screen.name+L"     "+std::to_wstring(int(screen.area.width()))+
+                            L" × "+std::to_wstring(int(screen.area.height()))+L"     "+screen.device);
+        }
+        if(ids.empty())return;
+        int k=menu(owner,names,index);
+        if(k>=0) {
+            ui_.extraId=ids.at(size_t(k));
+            auto link=ui_.currentDock();
+            ui_.action(link.front?A::Front:A::Rear);
+            ui_.tab=6;
+        }
+        return;
+    }
+    if(a==A::PickHost || a==A::PickBand) {
+        auto dock=ui_.currentDock();
+        if(dock.id.empty())return;
+        if(a==A::PickHost) {
+            auto screen=findScreen(ui_.monitors(),ui_.setup.rear);
+            int k=menu(owner,{screen?screen->name:L"Tela de trás",L"Notebook"},int(dock.front));
+            if(k<0)return;
+            dock.front=k!=0;
+        } else {
+            bool vertical=side(dock.edge);
+            int k=menu(owner,{L"Borda inteira",vertical?L"Metade de cima":L"Metade esquerda",
+                              L"Faixa central",vertical?L"Metade de baixo":L"Metade direita"},int(dock.band));
+            if(k<0)return;
+            dock.band=Band(k);
+        }
+        ui_.setDock(dock);return;
+    }
+    if(a==A::PhotoMacro) {
+        std::vector<W> labels;
+        for(unsigned k=0;k<=unsigned(MacroKey::Numpad0);++k)labels.push_back(photoLabel(MacroKey(k)));
+        auto next=ui_.setup;
+        int k=menu(owner,labels,int(next.prefs.capture.macro));
+        if(k>=0) {
+            next.prefs.capture.macro=MacroKey(k);
+            const auto chord=photoKey(MacroKey(k));
+            for(auto existing:{next.prefs.keys.edit,next.prefs.keys.stop}) {
+                if(existing==chord || existing==Chord{chord.mods|MOD_SHIFT,chord.key}) {
+                    ui_.hint=L"Essa tecla já é do editor ou da emergência. Escolha outra.";return;
+                }
+            }
+            ui_.setSetup(std::move(next));
+        }
+        return;
+    }
     if(a==A::Presets) {
         std::vector<W> items{ui_.front?L"Tela inteira":L"Colunas laterais e centro",
             ui_.front?L"Uma área":L"Faixa superior e laterais",L"Dividir em duas partes",L"Dividir em três partes",L"Limpar zonas livres"};
@@ -316,19 +382,20 @@ void Studio::chooseAction(Action a) {
 }
 void Studio::command(Action a) {
     if(ending_)return;
-    if(a==A::Apply || a==A::Trial) {
+    if(a==A::Apply || a==A::ApplyAndStart || a==A::Trial) {
+        if(a==A::ApplyAndStart && ui_.primary()!=a)return;
         if(ui_.isDragging() || ui_.isDrawing()) {ui_.cancelGesture();refresh();return;}
         auto valid=ui_.validity();
         if(valid!=Issue::Ok) {error(issueText(valid));return;}
         if(a==A::Trial && (!ui_.confirmed || ui_.preview || ui_.liveKeys!=ui_.setup.prefs.keys))return;
         auto conflicts=ui_.conflicts();
-        if(a==A::Apply && conflicts) {
+        if(a!=A::Trial && conflicts && static_cast<const DeskState&>(ui_)!=baseline_) {
             auto text=std::to_wstring(conflicts)+
                 L" zona(s) em conflito na mesa, incluindo outros perfis. Os desenhos serão mantidos e as zonas em conflito não receberão janelas.\n\nAplicar os ajustes?";
             if(!confirm(ui_.full?overlay_:panel_,text))return;
         }
     }
-    ending_=true;
+    ending_=true;posted_=a;
     if(!PostMessageW(owner_,wmFinishZones,WPARAM(a),reinterpret_cast<LPARAM>(panel_)))ending_=false;
 }
 void Studio::notice(bool verified,Shortcuts live,bool resume) {
@@ -353,13 +420,33 @@ void Studio::invoke(Action a) {
     auto owner=ui_.full?overlay_:panel_;
     const bool old=ui_.front,full=ui_.full;
     bool pending=ui_.isDrawing();
-    auto first=ui_.setup.front,back=ui_.setup.rear;
+    auto first=ui_.setup.front,back=ui_.setup.rear,surface=ui_.surfaceId;
     if(a!=A::Simulate && a!=A::Focus)ui_.cancelPreview();
     ui_.hint.clear();ui_.hovered=A::Nil;
     auto z=ui_.selected();
     switch(a) {
-    case A::Trial:case A::Apply:case A::Close:case A::Cancel:command(a);return;
+    case A::Trial:case A::Apply:case A::ApplyAndStart:case A::Close:case A::Cancel:command(a);return;
     case A::DrawZone:if(pending)ui_.cancelGesture();else ui_.action(a);break;
+    case A::Recognize:
+        ui_.cancelGesture();
+        try {
+            if(!sameWorkspace(ui_.monitors(),discover())){ui_.hint=L"As telas mudaram. Reabra a mesa.";break;}
+            ui_.detect(openFrames());
+        } catch(...) {ui_.hint=L"Não consegui ler as janelas. O desenho anterior continua disponível.";}
+        break;
+    case A::DeskRename:case A::DeskCopy: {
+        auto& book=ui_.book;
+        const auto copy=a==A::DeskCopy;
+        const auto title=copy?L"Salvar como nova mesa":L"Renomear mesa";
+        if(auto label=prompt(owner,title,copy?freshDesk(book,book.deskName):book.deskName))
+            ui_.editVersion(a,*label);
+        break;
+    }
+    case A::DeskDelete:
+        if(!ui_.book.others.empty() && confirm(owner,L"Excluir a mesa "+ui_.book.deskName+
+              L" e todos os seus perfis? Você pode desfazer antes de salvar."))ui_.editVersion(a);
+        break;
+    case A::DeskMenu:case A::PickExtra:case A::PickHost:case A::PickBand:case A::PhotoMacro:
     case A::Pick:case A::PickRear:case A::PickFront:case A::StopHotkey:
     case A::Color:case A::EditorHotkey:case A::AnchorType:case A::Profile:case A::Presets:
         ui_.cancelGesture();chooseAction(a);break;
@@ -397,7 +484,7 @@ void Studio::invoke(Action a) {
         break;
     default:ui_.action(a,held(a>=A::QuickZone?VK_CONTROL:VK_SHIFT));break;
     }
-    if(old!=ui_.front || full!=ui_.full || first!=ui_.setup.front || back!=ui_.setup.rear)arrange(IsWindowVisible(owner)!=FALSE);
+    if(surface!=ui_.surfaceId || old!=ui_.front || full!=ui_.full || first!=ui_.setup.front || back!=ui_.setup.rear)arrange(IsWindowVisible(owner)!=FALSE);
     refresh();
 }
 void Studio::gesture(HWND w,Point p) {
@@ -438,6 +525,8 @@ void Studio::key(WPARAM k) {
     if(capture_)return;
     if(k==VK_RETURN) {command(A::Apply);return;}
     if(k=='P'){invoke(A::Simulate);return;}
+    if(k=='M'){invoke(A::TabDesks);return;}
+    if(k=='T'){invoke(A::TabDocks);return;}
     if(ui_.preview && (k==VK_LEFT || k==VK_RIGHT || k==VK_UP || k==VK_DOWN)) {
         double by=held(VK_SHIFT)?80.:12.;
         ui_.preview->step({k==VK_LEFT?-by:k==VK_RIGHT?by:0.,k==VK_UP?-by:k==VK_DOWN?by:0.});

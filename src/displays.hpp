@@ -18,5 +18,6 @@ using Screens=std::vector<Screen>;
 Screens discover();
 const Screen* findScreen(const Screens&,const std::string& id);
 std::string fingerprint(const Screens&);
+bool sameWorkspace(const Screens& saved,const Screens& current);
 std::wstring describe(const Screens&);
 } // namespace smb

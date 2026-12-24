@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#como-compilar"><img src="https://img.shields.io/badge/v0.4.0-ff1b8d?style=flat-square" alt="Prévia 0.4.0"></a>
+  <a href="#como-compilar"><img src="https://img.shields.io/badge/v0.5.0-ff1b8d?style=flat-square" alt="Prévia 0.5.0"></a>
   <img src="https://img.shields.io/badge/Windows-11%20x64-27669e?style=flat-square" alt="Windows 11 x64">
   <a href="src"><img src="https://img.shields.io/badge/C%2B%2B20-Win32-5346aa?style=flat-square" alt="C++20 e Win32"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-168565?style=flat-square" alt="Licença MIT para o código"></a>
@@ -30,15 +30,18 @@
 
 ## Uma mesa, um mapa
 
-Imagine um notebook na frente de uma TV. A parte de baixo da imagem fica escondida, mas ainda há espaço para trabalhar dos dois lados e acima dele. No SMB Display, você desenha o contorno do notebook uma vez e usa esse mesmo mapa para o cursor e para as janelas.
+Se o notebook esconde parte do monitor de trás, desenhe o contorno dele no mapa. O mouse passa pelo topo e pelas laterais nos dois sentidos. Para encaixar uma janela, segure **Shift**, arraste pela barra de título e solte o mouse na [zona destacada](docs/media/zona.png). Depois solte Shift.
 
-- **Atravesse pelas três bordas.** Saia pela esquerda, pela direita ou pelo topo e volte pelo mesmo lado. Ajuste cada passagem e a velocidade entre telas.
-- **Encaixe com Shift.** [Desenhe zonas](docs/media/zona.png) no espaço livre. Segure **Shift**, arraste a janela pela barra de título e solte o mouse sobre a área destacada. Depois solte Shift.
-- **Mude o layout sem recalibrar.** Salve [perfis](docs/media/perfis.png) para cada atividade. Se mudar a altura do notebook, as [zonas ancoradas](docs/media/encaixe.png) podem acompanhar o ajuste. O editor avisa sobre conflitos e conserva os desenhos.
+### O que mudou na 0.5.0
+
+- **[Reconhecer minha mesa](docs/media/mesas.png)** cria uma versão a partir das janelas visíveis. Quando as bordas delimitam um vão na parte de baixo, o editor sugere ali o notebook. Confira a prévia antes de salvar.
+- **Mesas** guarda até 16 versões, cada uma com suas passagens, ajuste do cursor e [perfis de zonas](docs/media/perfis.png). Duplique a mesa antes de experimentar outra disposição. As [zonas ancoradas](docs/media/encaixe.png) acompanham o notebook.
+- **[Telas extras](docs/media/telas.png)** liga uma TV ou outro monitor a uma borda do par principal. Escolha a faixa de saída, volte pela borda oposta e desenhe zonas na nova tela. Desconectar a TV preserva a mesa.
+- **[Capturas](docs/media/capturas.png)** oferece recorte por retângulo ou pela área visível de uma janela. A seleção vai para a área de transferência. Também é possível atribuir o atalho a um botão programável no software do mouse.
 
 ## Como compilar
 
-A prévia 0.4.0 está disponível em código-fonte. O ZIP contém o projeto para compilar. Use **Windows 11 x64**, **PowerShell 7** e **Visual Studio 2022** com a carga de trabalho **Desenvolvimento para desktop com C++**, MSVC x64 e Windows SDK.
+A prévia 0.5.0 está disponível em código-fonte. O ZIP contém o projeto para compilar. Use **Windows 11 x64**, **PowerShell 7** e **Visual Studio 2022** com a carga de trabalho **Desenvolvimento para desktop com C++**, MSVC x64 e Windows SDK.
 
 Extraia o ZIP, abra a pasta que contém `VERSION` e execute o comando abaixo no PowerShell.
 
@@ -50,11 +53,11 @@ O comando compila o projeto e executa os testes. Quando o terminal mostrar **PAS
 
 ## Primeiro uso
 
-1. Coloque as duas telas no modo **Estender** do Windows. A primeira abertura manual começa com o motor suspenso.
-2. Em **Opções**, confira qual tela está atrás e qual está à frente. No mapa, arraste o retângulo listrado e ajuste as alças até cobrir o que o notebook esconde.
-3. Pressione **P** e arraste o ponto verde pelas três bordas. Pressione **P** de novo para sair do simulador.
-4. Mantenha **Ctrl + Alt + Shift + F10** pressionado por um instante. Quando o rodapé confirmar a emergência, use **Teste real 15 s**.
-5. Clique em **Aplicar tudo**. Para usar continuamente, abra o menu do ícone na bandeja e escolha **Ativar cursor**. O ícone fica verde quando o motor está ativo.
+1. Selecione **Estender** no Windows. A primeira abertura manual começa em pausa.
+2. Em **Opções**, confira as telas de trás e da frente. Ajuste o retângulo listrado no mapa ou clique em **Reconhecer minha mesa** e revise a sugestão.
+3. Se houver outra tela, escolha o caminho em **Telas extras**. Para manter as três saídas do notebook, ligue a tela extra ao monitor de trás.
+4. Pressione **P** para simular as passagens com o ponto verde. Pressione **P** outra vez para sair da simulação.
+5. Clique em **Salvar e ativar**. O programa verifica o atalho de emergência e o ícone fica verde. **Só salvar** mantém a pausa. Ao editar uma mesa ativa, use **Salvar e voltar**.
 
 > **Para suspender imediatamente**, use **Ctrl + Alt + Shift + F10**. A emergência interrompe o cursor personalizado e o encaixe, inclusive durante um teste.
 
@@ -64,17 +67,23 @@ O comando compila o projeto e executa os testes. Quando o terminal mostrar **PAS
 | --- | --- |
 | **Ctrl + Alt + F8** | Abrir **Editar mesa** com o notebook e as zonas |
 | **H** ou **N** no editor | Selecionar o notebook ou desenhar uma zona |
+| **M** ou **T** no editor | Gerenciar mesas ou telas extras |
+| **Print Screen** ou **Ctrl + Alt + F9** | Arrastar um retângulo para copiar |
+| **Shift + Print Screen** ou **Ctrl + Alt + Shift + F9** | Escolher a janela ou o menu visível |
+| **Esc** ou botão direito durante o recorte | Cancelar a captura |
 | **Ctrl + Z** ou **Ctrl + Y** | Desfazer ou refazer alterações no mapa |
 | **Ctrl + Alt + Shift + 1 a 9** | Mover a janela ativa para uma zona |
 | **Ctrl + Alt + Shift + 0** | Recuperar a posição anterior, quando disponível |
+
+Os atalhos de foto funcionam com a mesa ativa e o editor fechado. Cole com **Ctrl + V**. Se o Windows reservar Print Screen, use o atalho alternativo. Para usar o mouse, configure um botão para **Ctrl + Alt + F9** e segure **Shift** junto do botão para escolher uma janela.
 
 Um clique no ícone da bandeja também abre o editor. Ao fechar, o aplicativo tenta retomar uma sessão que já estava ativa. **Iniciar com o Windows** e **Ativar o cursor na mesa reconhecida** são opções independentes na bandeja.
 
 ## Compatibilidade e privacidade
 
-O SMB Display trabalha com um par de telas por vez. Funciona localmente, sem PowerToys, serviço, driver próprio ou conta. Configurações e perfis ficam ao lado do executável. [Como os dados são tratados](PRIVACY.md)
+O SMB Display usa um par principal e aceita telas extras. Funciona localmente, sem PowerToys, serviço, driver próprio ou conta. Configurações e perfis ficam ao lado do executável. [Como os dados são tratados](PRIVACY.md)
 
-Algumas janelas exigem uma área maior ou usam uma barra de título própria. No Windows Terminal, arraste pelo espaço vazio ao lado das abas. Se o aplicativo estiver elevado, o encaixe pode ser recusado. Mantenha a suspensão em jogos com captura exclusiva. DPI misto e reconexão de monitores ainda precisam de testes em mais equipamentos.
+Algumas janelas exigem uma área maior ou usam uma barra de título própria. No Windows Terminal, arraste pelo espaço vazio ao lado das abas. Para terminais elevados, a opção **Reabrir como administrador** pede consentimento ao Windows e vale para o programa inteiro. Pause em jogos que confinam o cursor. A opção **Pausar em tela cheia** fica em **Opções**. DPI misto e reconexão de monitores ainda precisam de testes em mais equipamentos.
 
 [Guia técnico](docs/OPERACAO.md) · [Contribuir e testar](CONTRIBUTING.md) · [Licença MIT](LICENSE) · [Marca e créditos](NOTICE.md)
 

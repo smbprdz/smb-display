@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#build-from-source"><img src="https://img.shields.io/badge/v0.4.0-ff1b8d?style=flat-square" alt="Preview 0.4.0"></a>
+  <a href="#build-from-source"><img src="https://img.shields.io/badge/v0.5.0-ff1b8d?style=flat-square" alt="Preview 0.5.0"></a>
   <img src="https://img.shields.io/badge/Windows-11%20x64-27669e?style=flat-square" alt="Windows 11 x64">
   <a href="src"><img src="https://img.shields.io/badge/C%2B%2B20-Win32-5346aa?style=flat-square" alt="C++20 and Win32"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-168565?style=flat-square" alt="MIT license for the code"></a>
@@ -30,15 +30,18 @@
 
 ## One map for the whole desk
 
-Put a laptop in front of a TV and it hides the bottom of the picture. You still have room to work on either side and above the laptop. Draw its outline once in SMB Display and use that same map to move your cursor and arrange windows.
+If your laptop hides part of the monitor behind it, draw its outline on the map. The cursor can cross the top or either side in both directions. To snap a window, hold **Shift**, drag its title bar and release the mouse over a [highlighted zone](docs/media/zona.png). Then release Shift.
 
-- **Cross three edges in either direction.** Move off the left, right or top edge of the laptop and back again. Tune each crossing and the relative cursor speed.
-- **Hold Shift to snap.** [Draw zones](docs/media/zona.png) where the screen is visible. Hold **Shift**, drag a window by its title bar and release the mouse over the highlighted zone. Then release Shift.
-- **Switch layouts without recalibrating.** Save [profiles](docs/media/perfis.png) for different tasks. When you raise the laptop, [anchored zones](docs/media/encaixe.png) can follow the new outline. The editor flags conflicts and preserves your layouts.
+### New in 0.5.0
+
+- **[Reconhecer minha mesa](docs/media/mesas.png)** builds a new desk from visible window frames. When the windows outline an opening along the bottom, the editor suggests a laptop position there. Review the preview before saving.
+- **Mesas** stores up to 16 desk versions. Each has its own crossings, cursor settings and [zone profiles](docs/media/perfis.png). Duplicate a desk before rearranging it. [Anchored zones](docs/media/encaixe.png) can follow the laptop.
+- **[Telas extras](docs/media/telas.png)** connects a TV or another monitor to an edge of the main pair. Choose an exit region, return through the opposite edge and draw zones on the extra screen. Your desk stays available when you disconnect the TV.
+- **[Capturas](docs/media/capturas.png)** copies a rectangle or the visible area of a window to the clipboard. You can assign an alternative shortcut to a programmable button in your mouse software.
 
 ## Build from source
 
-Version 0.4.0 is a source preview. To build it, use **Windows 11 x64**, **PowerShell 7** and **Visual Studio 2022** with the **Desktop development with C++** workload, MSVC x64 and the Windows SDK.
+Version 0.5.0 is a source preview. To build it, use **Windows 11 x64**, **PowerShell 7** and **Visual Studio 2022** with the **Desktop development with C++** workload, MSVC x64 and the Windows SDK.
 
 Extract the source ZIP. Open PowerShell in the directory containing `VERSION` and run the following command.
 
@@ -52,11 +55,11 @@ The script builds the project and runs the tests. Once you see **PASS** and the 
 
 The interface is in Brazilian Portuguese. The names below match the controls in the app.
 
-1. Set the displays to **Extend** in Windows. A fresh manual launch starts with cursor routing paused.
-2. In **Opções** (Options), check the rear display (**Atrás**) and the laptop (**À frente**). Drag the striped rectangle and resize its edges to cover the part of the rear screen hidden by the laptop.
-3. Press **P** and drag the green dot across the three edges. Press **P** again to exit simulation.
-4. Hold **Ctrl + Alt + Shift + F10** briefly. Once the footer confirms the emergency shortcut, choose **Teste real 15 s** to try the real cursor for 15 seconds.
-5. Choose **Aplicar tudo** (Apply all). To keep routing active, open the system tray menu and choose **Ativar cursor** (Enable cursor). The icon turns green.
+1. Choose **Extend** in Windows. A fresh manual launch starts paused.
+2. In **Opções**, check the rear screen (**Atrás**) and laptop (**À frente**). Adjust the striped rectangle on the map or select **Reconhecer minha mesa** and review the suggested layout.
+3. If you have another monitor, choose the route under **Telas extras**. Attach it to the rear screen to keep all three laptop crossings.
+4. Press **P** to simulate crossings with the green dot. Press **P** again to leave the simulation.
+5. Click **Salvar e ativar** (Save and enable). The app checks the emergency shortcut and the tray icon turns green. **Só salvar** keeps routing paused. When editing an active desk, use **Salvar e voltar** to resume.
 
 > **Press Ctrl + Alt + Shift + F10 to pause immediately.** This stops both cursor routing and window snapping, even during a trial.
 
@@ -66,17 +69,23 @@ The interface is in Brazilian Portuguese. The names below match the controls in 
 | --- | --- |
 | **Ctrl + Alt + F8** | Open **Editar mesa** to edit the laptop and window zones together |
 | **H** or **N** in the editor | Select the laptop or draw a zone |
+| **M** or **T** in the editor | Manage desk versions or extra screens |
+| **Print Screen** or **Ctrl + Alt + F9** | Drag a rectangle to copy it |
+| **Shift + Print Screen** or **Ctrl + Alt + Shift + F9** | Pick a visible window or menu |
+| **Esc** or right-click during a capture | Cancel the capture |
 | **Ctrl + Z** or **Ctrl + Y** | Undo or redo a change to the map |
 | **Ctrl + Alt + Shift + 1 to 9** | Send the active window to a numbered zone |
 | **Ctrl + Alt + Shift + 0** | Restore the previous window position when available |
+
+Photo shortcuts work with the desk active and the editor closed. Paste with **Ctrl + V**. If Windows reserves Print Screen, use the alternative shortcut. To use a programmable mouse, assign **Ctrl + Alt + F9** to a button and hold **Shift** while pressing it to select a window.
 
 Click the tray icon to reopen the editor. Closing it can resume a previously active session after safety checks. To launch at sign-in, select **Iniciar com o Windows**. To enable cursor routing on a recognized setup at sign-in, also select **Ativar o cursor na mesa reconhecida**. Turn off startup before moving the folder.
 
 ## Compatibility and privacy
 
-SMB Display handles one pair of displays at a time. It runs locally without PowerToys, a background service, a custom driver or an account. Settings and profiles live next to the executable. [Data and privacy](PRIVACY.md#english)
+SMB Display works with a main pair and additional displays. It runs locally without PowerToys, a background service, a custom driver or an account. Settings and profiles live next to the executable. [Data and privacy](PRIVACY.md#english)
 
-Some apps require a larger window or handle dragging themselves. In Windows Terminal, drag the empty area next to the tabs. Elevated windows may refuse placement. Keep the app paused for games that capture the mouse exclusively. Mixed DPI and monitor reconnection still need testing on more systems.
+Some apps require a larger window or handle dragging themselves. In Windows Terminal, drag the empty area next to the tabs. For elevated terminals, **Reabrir como administrador** requests Windows consent and elevates the entire app. Pause routing in games that confine the cursor. The full-screen pause setting is under **Opções**. Mixed DPI and monitor reconnection still need testing on more systems.
 
 [Technical guide in Portuguese](docs/OPERACAO.md) · [Contributing and tests](CONTRIBUTING.md#english) · [MIT license](LICENSE) · [Brand and credits](NOTICE.md#english)
 

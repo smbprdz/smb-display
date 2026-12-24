@@ -51,6 +51,7 @@ Object profileObject(const Profile& p) {
     set(o,L"maximize",p.maximize);set(o,L"remember",p.remember);
     for(auto& z:p.items) {
         Object item;
+        if(!z.extra.empty())set(item,L"display",to_hstring(z.extra));
         set(item,L"id",z.id);set(item,L"name",z.name);set(item,L"front",z.front);
         set(item,L"locked",z.locked);set(item,L"aspect",z.aspect);set(item,L"color",z.color);
         set(item,L"anchor",unsigned(z.anchor));set(item,L"relative",box(z.unit));set(item,L"offsets",box(z.pixels));
@@ -77,7 +78,8 @@ Profile fromObject(const Object& o) {
     require(items.Size()<=limit && rules.Size()<=maxRules);
     for(auto item:items) {
         auto a=item.GetObject();Zone z;
-        require(a.Size()==9);
+        require(a.Size()==9 || a.Size()==10);
+        if(a.Size()==10) {z.extra=to_string(a.GetNamedString(L"display"));require(!z.extra.empty());}
         z.id=number(a.GetNamedNumber(L"id"),999999);z.name=a.GetNamedString(L"name");
         z.front=a.GetNamedBoolean(L"front");z.locked=a.GetNamedBoolean(L"locked");
         z.aspect=a.GetNamedBoolean(L"aspect");z.color=number(a.GetNamedNumber(L"color"),0xffffff);
@@ -104,7 +106,7 @@ std::string read(const fs::path& path) {
     std::string value(size_t(n),'\0');in.seekg(0);in.read(value.data(),n);require(in.good());return value;
 }
 fs::path backup(fs::path dst) {dst+=L".bak";return dst;}
-bool validBook(const Book& b) {
+bool validBook(const Profiles& b) {
     if(b.layouts.empty() || b.layouts.size()>maxProfiles || b.active>=b.layouts.size() ||
        b.modifiers<3 || b.modifiers>7 || b.modifiers==4) return false;
     for(size_t i=0;i<b.layouts.size();++i)
@@ -112,12 +114,21 @@ bool validBook(const Book& b) {
     return true;
 }
 }
+void populateExtras(Desk& d,const Settings& s,const Screens& screens) {
+    d.extras.clear();
+    for(const auto& screen:screens) {
+        if(screen.id==s.front || screen.id==s.rear)continue;
+        require(screen.area.includes(screen.work) && usable(screen.work));
+        d.extras.emplace_back(screen.id,Surface{screen.area,screen.work,{}});
+    }
+}
 Desk workspace(const Settings& s,const Screens& screens) {
     auto geo=compile(s,screens);
     auto rear=findScreen(screens,s.rear),front=findScreen(screens,s.front);
     if(!rear || !front)throw std::runtime_error("Missing zone display");
     require(rear->area.includes(rear->work) && front->area.includes(front->work));
     Desk d{{{Surface{geo.rear,rear->work,{geo.frame}},Surface{geo.front,front->work,{}}}}};
+    populateExtras(d,s,screens);
     for(auto& r:geo.extra)d.displays[0].holes.push_back(r);
     return d;
 }
@@ -175,6 +186,8 @@ bool validProfile(const Profile& p) {
        p.gap<0 || p.gap>100 || p.margin<0 || p.margin>100 || p.opacity<15 || p.opacity>90 ||
        p.modifier>=Modifier::Count)return false;
     for(auto& z:p.items) {
+        if(!z.extra.empty() && (!z.front || z.extra.size()!=16 ||
+           z.extra.find_first_not_of("0123456789abcdef")!=z.extra.npos || z.anchor>=Anchor::LeftOf))return false;
         if(z.id==0 || z.id>999999 || !validName(z.name) || z.color>0xffffff ||
            z.anchor>=Anchor::Count || lookup(p,z.id)!=&z || !bounded(z.unit,100000.) ||
            !bounded(z.pixels,1000000.))return false;
@@ -186,7 +199,7 @@ bool validProfile(const Profile& p) {
     }
     return true;
 }
-bool uniqueName(const Book& b,const std::wstring& label,int except) {
+bool uniqueName(const Profiles& b,const std::wstring& label,int except) {
     if(!validName(label))return false;
     for(size_t i=0;i<b.layouts.size();++i)
         if(int(i)!=except && equal(b.layouts[i].name,label))return false;
@@ -223,34 +236,106 @@ bool remember(Profile& p,const std::wstring& app,unsigned id) {
     if(p.rules.size()>=maxRules)p.rules.erase(p.rules.begin());
     p.rules.push_back({app,id});return true;
 }
-std::string serialize(const Book& b) {
-    require(validBook(b));
-    Object root;Array list;
-    set(root,L"format",L"SMBDisplay.Layouts");set(root,L"schema",2);
+bool availableName(const Book& b,const std::wstring& name) {
+    return validName(name) && !equal(b.deskName,name) &&
+        std::none_of(b.others.begin(),b.others.end(),[&](const auto& other){return equal(other.name,name);});
+}
+std::wstring freshDesk(const Book& b,std::wstring stem) {
+    if(!validName(stem))stem=L"Mesa";
+    if(availableName(b,stem))return stem;
+    for(unsigned i=2;i<1000;++i) {
+        auto name=stem.substr(0,34)+L" "+std::to_wstring(i);
+        if(availableName(b,name))return name;
+    }
+    throw std::runtime_error("Desk name");
+}
+bool copyDesk(Book& b,const Settings& setup,std::wstring name) {
+    if(b.others.size()+1>=maxDesks || !availableName(b,name))return false;
+    b.others.insert(b.others.begin(),DeskVersion{b.deskName,setup,b});
+    b.deskName=std::move(name);return true;
+}
+bool switchDesk(Book& b,Settings& setup,const Screens& screens,size_t index,bool discard) {
+    if(index>=b.others.size())return false;
+    auto next=b.others[index];
+    // Keep the current emergency and editor shortcuts across all versions.
+    next.setup.prefs.keys=setup.prefs.keys;
+    next.setup.prefs.capture=setup.prefs.capture;
+    if(issue(next.setup,screens)!=Issue::Ok)return false;
+    suggestDocks(next.setup,screens);
+    if(!knownExtras(next.setup,screens))return false;
+    if(discard)b.others.erase(b.others.begin()+index);
+    else b.others[index]=DeskVersion{b.deskName,setup,b};
+    setup=std::move(next.setup);b.deskName=std::move(next.name);
+    static_cast<Profiles&>(b)=std::move(next.profiles);
+    return true;
+}
+namespace {
+void storeProfiles(const Object& root,const Profiles& b) {
+    require(validBook(b));Array list;
     set(root,L"active",b.active);set(root,L"resume",b.resume);
     set(root,L"hotkeys",b.hotkeys);set(root,L"modifiers",b.modifiers);
-    for(auto& p:b.layouts) list.Append(profileObject(p));
+    for(const auto& p:b.layouts)list.Append(profileObject(p));
     set(root,L"layouts",list);
-    return to_string(root.Stringify())+"\n";
 }
-Book parseBook(std::string_view input) {
-    auto root=document(input);
-    auto version=number(root.GetNamedNumber(L"schema"),2);
-    require(root.GetNamedString(L"format")==L"SMBDisplay.Layouts" &&
-            ((version==1 && root.Size()==9) || (version==2 && root.Size()==7)));
-    Book b;
+Profiles loadProfiles(const Object& root) {
+    Profiles b;
     b.active=number(root.GetNamedNumber(L"active"),unsigned(maxProfiles-1));
     b.hotkeys=root.GetNamedBoolean(L"hotkeys");b.resume=root.GetNamedBoolean(L"resume");
     b.modifiers=number(root.GetNamedNumber(L"modifiers"),7);
-    if(version==1) {
-        // Older books stored a second shortcut. Only the physical desk owns
-        // the editor key now, including after importing a legacy file.
-        (void)root.GetNamedNumber(L"editorMods");
-        (void)root.GetNamedNumber(L"editorKey");
-    }
     auto list=root.GetNamedArray(L"layouts");require(list.Size()<=maxProfiles);
     for(auto item:list)b.layouts.push_back(fromObject(item.GetObject()));
     require(validBook(b));return b;
+}
+}
+std::string serialize(const Book& b) {
+    require(validName(b.deskName) && b.others.size()<maxDesks);
+    const bool named=b.deskName!=L"Principal" || !b.others.empty();
+    Object root;
+    set(root,L"format",L"SMBDisplay.Layouts");set(root,L"schema",named?3:2);
+    storeProfiles(root,b);
+    if(named) {
+        set(root,L"desk",b.deskName);
+        Array others;
+        for(const auto& other:b.others) {
+            Object item;
+            require(validName(other.name) && !equal(b.deskName,other.name));
+            for(const auto& earlier:b.others) {
+                if(&other==&earlier)break;
+                require(!equal(earlier.name,other.name));
+            }
+            set(item,L"name",other.name);
+            set(item,L"setup",document(encode(other.setup)));
+            storeProfiles(item,other.profiles);
+            others.Append(item);
+        }
+        set(root,L"others",others);
+    }
+    auto result=to_string(root.Stringify())+"\n";
+    require(result.size()<=maxFile);return result;
+}
+Book parseBook(std::string_view input) {
+    auto root=document(input);
+    auto version=number(root.GetNamedNumber(L"schema"),3);
+    require(root.GetNamedString(L"format")==L"SMBDisplay.Layouts" &&
+            ((version==1 && root.Size()==9) || (version==2 && root.Size()==7) ||
+             (version==3 && root.Size()==9)));
+    Book b;
+    static_cast<Profiles&>(b)=loadProfiles(root);
+    if(version==1) {
+        (void)root.GetNamedNumber(L"editorMods");
+        (void)root.GetNamedNumber(L"editorKey");
+    } else if(version==3) {
+        b.deskName=root.GetNamedString(L"desk");
+        const auto others=root.GetNamedArray(L"others");
+        require(validName(b.deskName) && others.Size()<maxDesks);
+        for(auto item:others) {
+            auto obj=item.GetObject();require(obj.Size()==7);
+            std::wstring name(obj.GetNamedString(L"name"));require(availableName(b,name));
+            auto setup=decode(to_string(obj.GetNamedObject(L"setup").Stringify()));
+            b.others.push_back({std::move(name),std::move(setup),loadProfiles(obj)});
+        }
+    }
+    return b;
 }
 ReadBook readBook(const fs::path& path,const Desk& d) {
     auto other=backup(path);
@@ -289,6 +374,8 @@ Profile importProfile(const fs::path& path) {
 }
 void exportProfile(const fs::path& path,const Profile& value) {
     Profile p=value;p.rules.clear();p.remember=false;p.reflow=false;
+    // Public/portable profile documents never contain a local monitor id.
+    std::erase_if(p.items,[](const Zone& z){return !z.extra.empty();});
     Object root;
     set(root,L"format",L"SMBDisplay.Profile");set(root,L"schema",1);
     set(root,L"profile",profileObject(p));

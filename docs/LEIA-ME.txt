@@ -1,5 +1,87 @@
-SMB Display 0.4.0
+SMB Display 0.5.0
 SIMBAproduz • Prévia portátil para Windows 11 x64
+
+COMO USAR
+
+1. Abra a mesa com Ctrl + Alt + F8. Ajuste o retângulo do notebook.
+2. Clique em Salvar e ativar. Se a mesa já estava ativa, use Salvar e voltar.
+3. Atravesse as laterais e o topo normalmente. Para encaixar uma janela,
+   arraste pela barra de título com Shift e solte o mouse dentro da zona.
+
+Para pausar de imediato, use Ctrl + Alt + Shift + F10.
+Para retomar, clique com o botão direito no ícone perto do relógio e escolha
+Ativar cursor e zonas. O programa verifica o atalho de emergência sozinho.
+
+TELAS EXTRAS E PASSAGENS
+
+• Se aparecer uma TV nova, abra Telas extras. Confira a TV, escolha a tela
+  em Encaixar em e clique na borda desejada. A linha verde mostra a saída.
+  Por exemplo, use Esquerda na tela de trás para manter livres as três
+  passagens do notebook. A volta entra pelo lado oposto da TV.
+• Escolha a faixa da borda em Usar. Borda inteira aproveita a extensão
+  contínua disponível. Se o notebook cobrir parte da base, o app usa a
+  maior parte contínua livre. Duas TVs podem dividir metades distintas.
+  Seguir o Windows devolve a passagem dessa tela ao sistema.
+• Editar zonas desta tela permite desenhar ou escolher modelos na TV.
+  Ao desligá-la, as zonas ficam guardadas. A volta do mesmo monitor
+  recupera a passagem confirmada. Trocar o par principal, a conexão,
+  a escala ou a disposição do par pode exigir nova revisão.
+• Confira a sugestão e clique em Salvar e ativar. A primeira tela extra
+  sugere manter o cursor mesmo em tela cheia. Em Opções, é possível ativar
+  a pausa para jogos ou cadastrar aplicativos específicos.
+
+RECONHECER E ALTERNAR MESAS
+
+• Organize as janelas e clique em Reconhecer minha mesa. A proposta usa
+  os limites externos visíveis, sem ler textos ou fotografar o desktop.
+  Um vão na parte inferior, delimitado dos lados e por cima, sugere a
+  posição do notebook. Na dúvida, o app mantém a calibração anterior.
+• Confira o mapa. Só entram janelas elegíveis. Janelas minimizadas, muito
+  encobertas ou atrás do notebook podem ficar de fora. O app cria uma
+  versão chamada Mesa reconhecida e preserva o desenho da anterior.
+  Ctrl + Z desfaz a proposta. Cancelar descarta todo o rascunho.
+• Em Mesas, crie uma versão antes de editar, renomeie, selecione ou exclua.
+  A mesa selecionada ao salvar se torna a padrão. Até 16 versões por
+  conjunto, com posição física, passagens, cursor e perfis de zonas.
+  Use o seletor Mesa no topo ou o menu da bandeja para trocar.
+• Perfis muda apenas as zonas e regras dentro da mesa escolhida.
+  Os atalhos de emergência, edição e captura são comuns às versões.
+
+CAPTURAS E MOUSE
+
+Com o editor fechado e a mesa ativa, Print Screen abre Foto / Retângulo.
+Arraste para copiar. Shift + Print Screen abre Foto / Janela. Clique
+na janela ou no menu destacado. O recorte inclui o que está visível na
+área destacada, inclusive sobreposições. Esc e botão direito cancelam.
+Cole com Ctrl + V. O SMB Display não grava imagens em disco.
+
+Em Capturas, ligue ou desligue Print Screen e escolha a macro do mouse.
+Os atalhos iniciais são Ctrl + Alt + F9 e Ctrl + Alt + Shift + F9.
+Para um botão que já envia Num 0, escolha Num 0 e ligue Num Lock.
+Use Ctrl junto do botão para capturar janela. Isso ocupa o zero numérico
+também no teclado enquanto a mesa está ativa. Para preservar essa tecla,
+grave Ctrl + Alt + F9 no programa do mouse e escolha esse atalho no app.
+O programa do mouse e o Windows não são reconfigurados pelo SMB Display.
+
+Se outro aplicativo reservar uma combinação ou o Windows abrir a captura
+nativa, use a alternativa em Capturas e confira Ver diagnóstico. A pausa,
+a edição da mesa e o teste de 15 segundos liberam os atalhos de captura.
+Ambientes protegidos, confinamento e conteúdo restrito continuam sujeitos
+aos limites do Windows.
+
+TERMINAL COMO ADMINISTRADOR
+
+• Use Reabrir como administrador no menu do ícone e aceite a solicitação
+  do Windows. O acesso vale para o SMB Display inteiro nesta sessão.
+• Para usar essa opção em cada entrada, habilite Iniciar com o Windows,
+  Ativar o cursor na mesa reconhecida e Pedir acesso de administrador no login.
+  O Windows pede autorização a cada login. Se recusar, o app continua no
+  modo comum e o encaixe de terminais elevados fica indisponível.
+• Arraste pela parte vazia da barra ao lado das abas. O encaixe vale para
+  a janela inteira. Se a zona ficar vermelha, ela é pequena demais para
+  o tamanho aceito pela janela. Experimente uma região maior.
+• O menu Ver diagnóstico mostra o nível de acesso, as passagens com o
+  Terminal em foco e os encaixes concluídos. A consulta mantém o estado atual.
 
 EDITAR A MESA
 
@@ -8,7 +90,7 @@ EDITAR A MESA
 
 2. No Mapa da mesa, arraste o retângulo listrado do notebook para cobrir
    tudo que ele esconde na outra tela. Use as alças brancas para ajustar
-   os lados e os cantos. A posição vale para todos os perfis.
+   os lados e os cantos. A posição vale para os perfis desta mesa.
 
 3. No mesmo mapa, clique em uma zona colorida para ajustá-la. Arraste o
    meio para mover ou as alças para redimensionar. Cada seleção muda os
@@ -21,14 +103,14 @@ EDITAR A MESA
    cantos de uma região visível. Confira as guias em tamanho real.
    Tudo pode ser ajustado pelo mapa se parte da TV estiver escondida.
 
-5. Aplicar tudo salva a posição, as zonas e os ajustes. Cancelar descarta
+5. Salve para usar a posição, as zonas e os ajustes. Cancelar descarta
    o rascunho. Ctrl + Z desfaz a última alteração de qualquer tipo.
-   Versão anterior recupera no editor a alteração aplicada anteriormente
+   Em Mesas, Voltar à versão anterior recupera a última alteração aplicada
    nesta execução. Confira a prévia antes de aplicar de novo.
 
 A edição pausa o cursor personalizado e o encaixe. Ao aplicar ou cancelar,
 o programa tenta retomar o que estava ativo, se a mesa ainda for válida.
-Uma sessão antes suspensa continua suspensa. A emergência tem prioridade.
+Só salvar mantém uma sessão pausada. A emergência tem prioridade.
 Alterar os atalhos do editor ou da emergência exige reativação manual.
 
 ENCAIXAR UMA JANELA
@@ -41,7 +123,7 @@ Se mais de uma zona contiver o ponteiro, a menor tem prioridade.
 Ctrl + Alt + Shift + 1 a 9    Enviar a janela ativa à zona numerada
 Ctrl + Alt + Shift + 0        Restaurar a posição anterior quando disponível
 Ctrl + Alt + F8               Editar mesa
-Ctrl + Alt + Shift + F10      Suspender imediatamente e confirmar emergência
+Ctrl + Alt + Shift + F10      Pausar imediatamente
 
 Use os números da fileira superior. Os atalhos de zonas são configuráveis
 em Perfis. Os atalhos da mesa e da emergência ficam em Opções.
@@ -49,6 +131,7 @@ Se você os personalizou, use as combinações exibidas no aplicativo.
 
 ATALHOS DENTRO DO EDITOR
 
+M / T                 Mesas / Telas extras
 H                     Selecionar a posição física do notebook
 1 / 2                 Mapa da mesa / Tela do notebook
 N                     Desenhar uma zona
@@ -67,7 +150,7 @@ Ctrl + D              Duplicar a zona
 Ctrl + Z / Ctrl + Y   Desfazer / refazer
 Delete                Excluir zonas desbloqueadas ou um bloqueio extra
 Esc                   Cancelar gesto, prévia, tela cheia ou edição
-Enter                 Aplicar tudo se o desenho for válido
+Enter                 Salvar sem ativar uma sessão que estava pausada
 
 CURSOR E PRIMEIRO TESTE
 
@@ -81,15 +164,11 @@ pausa indica que o Windows controla o mouse sem transposição.
   de velocidade global do Windows é preservado.
 • Use Simular ou P e arraste o ponto pelo mapa, nos dois sentidos. Confira
   o contador de passagens. As setas também movem o ponto. P sai da prévia.
-• Para ensaiar com o mouse real, pressione a emergência por um instante.
-  Confira a confirmação no rodapé. O motor continua suspenso até você
-  escolher Teste real 15 s. O painel volta ao terminar o teste.
-• Salve com Aplicar tudo. Para ativar manualmente sem limite de tempo,
-  clique com o botão direito no ícone da bandeja e escolha Ativar cursor.
-  Confira o aviso e confirme. Para interromper, use Suspender ou a
-  emergência, inclusive durante a edição.
-• Em Opções, adicione nomes de executáveis à lista de pausa e mantenha
-  a proteção de tela cheia para jogos. Restaurar calibração padrão repõe
+• Se quiser testar por 15 segundos, abra Cursor e clique em Experimentar
+  o cursor por 15 s. O editor volta sozinho. Salvar e ativar inicia o uso
+  contínuo. Simular e o teste de 15 segundos são opcionais.
+• Em Opções, adicione aplicativos à lista de pausa ou ative a pausa
+  em tela cheia para jogos. Restaurar calibração padrão repõe
   posição e ajustes de movimento. Os perfis são preservados.
 
 ZONAS E PERFIS
@@ -111,7 +190,8 @@ ZONAS E PERFIS
 • Perfis permite criar, renomear, duplicar, importar, exportar e excluir
   layouts. Os modelos iniciais são Geral, Live, Edição, Desenvolvimento
   e Gameplay. Gameplay começa com o encaixe desativado, independentemente
-  das passagens do cursor. Exportar retira as associações de aplicativos.
+  das passagens do cursor. Exportar inclui as zonas do par
+  principal sem as associações de aplicativos ou os IDs de telas extras.
 
 INÍCIO AUTOMÁTICO E DIAGNÓSTICO
 
@@ -123,18 +203,18 @@ INÍCIO AUTOMÁTICO E DIAGNÓSTICO
 • Desconectar uma tela suspende o motor. Ao reconhecer a mesma mesa, a
   sessão automática pode retomar. A pausa voluntária ou de emergência
   impede a retomada nesta sessão até nova ativação manual.
-• Diagnóstico na bandeja suspende a operação e mostra o estado anterior.
+• Ver diagnóstico mostra o estado atual e as últimas contagens.
   O comando --estado permite consultar sem pausar. Sair fecha a execução
   atual e preserva sua escolha para o próximo login.
 
 DADOS E LIMITES
 
 SMBDisplay.json guarda a calibração. SMBDisplay.zonas.<mesa>.json guarda os
-perfis da combinação de telas. As cópias .bak preservam versões anteriores.
+perfis e as versões da mesa. As cópias .bak preservam versões anteriores.
 Mantenha estes arquivos, inclusive qualquer .pending, na pasta gravável do
 programa. Para compartilhar um layout, use Exportar no painel Perfis.
 
-A prévia atua em um par de telas por vez. Mantenha o programa suspenso em
+O par principal admite telas extras. Mantenha o programa suspenso em
 jogos de captura exclusiva, sessões protegidas e aplicativos incompatíveis.
 Se houver conflito com outro organizador, deixe apenas um deles ativo.
 

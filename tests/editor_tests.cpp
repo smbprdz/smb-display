@@ -100,7 +100,7 @@ void extraMasksAndSettings() {
     ui.action(A::ForceMore);CHECK(ui.setup.tuning.threshold==.5);
     ui.action(A::LockLess);CHECK(ui.setup.tuning.hysteresis==1.5);
     ui.action(A::SelectNotebook);CHECK(ui.layer==Notebook);
-    ui.action(A::PauseFull);CHECK(!ui.setup.prefs.pauseFullScreen);
+    ui.action(A::PauseFull);CHECK(ui.setup.prefs.pauseFullScreen);
     ui.action(A::Raw);CHECK(!ui.setup.prefs.rawEdges);
     auto next=ui.setup;next.prefs.keys.edit.key=VK_F7;ui.setSetup(next);
     CHECK(ui.setup.prefs.keys.edit.key==VK_F7);

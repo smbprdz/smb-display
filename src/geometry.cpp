@@ -86,7 +86,7 @@ Rect normalize(Rect h,Rect a) {
     return {(a.l-h.l)/h.width(),(a.t-h.t)/h.height(),(a.r-h.l)/h.width(),(a.b-h.t)/h.height()};
 }
 Layout makeLayout(Rect rear,Rect front,const Calibration& c,const Tuning& t) {
-    Layout g{rear,front,pixels(rear,c.face),pixels(rear,c.frame),pixels(rear,c.base),c.baseOn,{},t};
+    Layout g{rear,front,pixels(rear,c.face),pixels(rear,c.frame),pixels(rear,c.base),c.baseOn,{},t,{}};
     for (auto r:c.extra) g.extra.push_back(pixels(rear,r));
     return g;
 }
@@ -119,7 +119,13 @@ bool Layout::hidden(Point p) const {
     for (auto r:extra) if (r.has(p)) return true;
     return false;
 }
-bool Layout::visible(Point p) const { return front.has(p) || (rear.has(p) && !hidden(p)); }
+const Seam* Layout::guestAt(Point p) const noexcept {
+    for(const auto& seam:seams)if(seam.guest.has(p))return &seam;
+    return nullptr;
+}
+bool Layout::visible(Point p) const {
+    return front.has(p) || (rear.has(p) && !hidden(p)) || guestAt(p);
+}
 
 Point escape(const Layout& g,Point p) noexcept {
     if (!g.hidden(p)) return p;
@@ -147,16 +153,17 @@ Point escape(const Layout& g,Point p) noexcept {
 
 Result move(const Layout& g,Motion& s,Point p,Point d) noexcept {
     Result out{p};
-    if (!finite(p) || !finite(d) || (!g.front.has(p) && !g.rear.has(p))) {
+    const Seam* guest=g.guestAt(p);
+    if (!finite(p) || !finite(d) || (!g.front.has(p) && !g.rear.has(p) && !guest)) {
         s.reset(); return out;
     }
     if (g.hidden(p)) { s.reset();return {escape(g,p),Edge::None,0,true,true}; }
     bool front=g.front.has(p);
     if (s.lockOnFront!=front) { s.reset(); s.lockOnFront=front; }
     for (int step=0;step<12;++step) {
-        const Rect host=front?g.front:g.rear;
+        const Rect host=guest?guest->guest:front?g.front:g.rear;
         auto h=outer(host,p,d,front);
-        if (!front) blocks(g,[&](Rect r,bool bridge){sweep(h,r,p,d,bridge);});
+        if (!front && !guest) blocks(g,[&](Rect r,bool bridge){sweep(h,r,p,d,bridge);});
         if (h.edge==Edge::None) {
             p=p+d;
             s.travelled+=std::max(std::abs(d.x),std::abs(d.y));
@@ -168,7 +175,48 @@ Result move(const Layout& g,Motion& s,Point p,Point d) noexcept {
         Point q=p+d*h.time, rest=d*(1-h.time);
         s.travelled+=std::max(std::abs(q.x-p.x),std::abs(q.y-p.y));
         if (s.travelled>=g.tuning.hysteresis) s.lock=Edge::None;
-        if (bridgeAt(g,h,q,front)) {
+        // An explicit outer seam has priority over a Windows neighbour and
+        // over the default notebook exit, never over an earlier obstruction.
+        const Seam* seam=nullptr;
+        const bool lateral=side(h.edge);
+        const double along=lateral?q.y:q.x;
+        if(!h.barrier) {
+            if(guest) {
+                if(h.edge==opposite(guest->edge))seam=guest;
+            } else for(const auto& link:g.seams) {
+                if(link.edge==h.edge && link.host==host && along>=link.first &&
+                   (along<link.last || (along==link.last && along==(lateral?host.b:host.r)))) {
+                    seam=&link;break;
+                }
+            }
+        }
+        if(seam) {
+            const Rect dest=guest?seam->host:seam->guest;
+            const double start=lateral?seam->guest.t:seam->guest.l;
+            const double length=lateral?seam->guest.height():seam->guest.width();
+            const double span=seam->last-seam->first;
+            const double ratio=guest?span/length:length/span;
+            const double at=guest?seam->first+(along-start)*ratio:start+(along-seam->first)*ratio;
+            const auto lo=guest?seam->first:start,hi=guest?seam->last:start+length;
+            Point landingPoint=lateral?
+                Point{h.edge==Edge::Left?dest.r-epsilon:dest.l+epsilon,inner(at,lo,hi)}:
+                Point{inner(at,lo,hi),h.edge==Edge::Top?dest.b-epsilon:dest.t+epsilon};
+            if(s.pressing!=h.edge){s.pressure=0;s.pressing=h.edge;}
+            double required=g.tuning.threshold;
+            if(s.lock==h.edge)required=std::max(required,g.tuning.hysteresis);
+            auto& normal=lateral?rest.x:rest.y;
+            const double power=std::abs(normal),needed=std::max(0.,required-s.pressure);
+            s.pressure+=power;
+            if(power>0 && power>=needed && g.visible(landingPoint)) {
+                normal=std::copysign(power-needed,normal);
+                (lateral?rest.y:rest.x)*=ratio;
+                guest=guest?nullptr:seam;
+                front=dest==g.front;p=landingPoint;d=rest;
+                s={opposite(h.edge),Edge::None,0,0,front};
+                out.portal=h.edge;++out.crossings;
+                continue;
+            }
+        } else if (bridgeAt(g,h,q,front)) {
             if (s.pressing!=h.edge) { s.pressure=0;s.pressing=h.edge; }
             double required=g.tuning.threshold;
             if (s.lock==h.edge) required=std::max(required,g.tuning.hysteresis);
@@ -202,7 +250,7 @@ Result move(const Layout& g,Motion& s,Point p,Point d) noexcept {
         d=rest;
         if (d.x==0 && d.y==0) break;
     }
-    out.position=inside(front?g.front:g.rear,p);
+    out.position=inside(guest?guest->guest:front?g.front:g.rear,p);
     if (g.hidden(out.position)) {
         out.position=escape(g,out.position);out.adjusted=out.stopped=true;
     }

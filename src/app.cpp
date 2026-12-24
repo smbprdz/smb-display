@@ -11,10 +11,10 @@ namespace smb {
 namespace {
 constexpr wchar_t hostClass[]=L"SIMBA.SMBDisplay.Control.V1";
 constexpr UINT wmTray=WM_APP+1;
-constexpr UINT_PTR checkTimer=45, shellTimer=47, contextTimer=48;
+constexpr UINT_PTR checkTimer=45, shellTimer=47, contextTimer=48, deviceTimer=49, handoffTimer=50;
 constexpr UINT focusChanged=WM_APP+83;
 enum MenuId:unsigned { Calibrate=101,Enable,Pause,Inspect,Exit,StartWindows,ActivateKnown,
-                       SwitchZones,FirstProfile=300 };
+                       SwitchZones,AdminOnce,AdminLogin,OpenPhotos,OpenDocks,OpenDesks,FirstProfile=300,FirstDesk=400 };
 const wchar_t* settingsState(Source s) {
     switch(s) {
     case Source::Primary:return L"Calibração salva";
@@ -34,7 +34,7 @@ void App::watchFocus(bool needed) noexcept {
     if(needed && owner_ && safety_.reason()==Reason::Exclusive) {
         // Releasing a temporary clip or leaving full screen need not change focus.
         // A low-rate check runs only for this specific temporary suspension.
-        SetTimer(owner_,contextTimer,2500,nullptr);
+        SetTimer(owner_,contextTimer,750,nullptr);
     }
     if(!needed && focusObserver_) {
         UnhookWinEvent(focusObserver_);
@@ -52,6 +52,7 @@ void App::inspectState() noexcept {
         else RemovePropW(owner_,name);
     };
     SetPropW(owner_,L"SMBDisplay.Reason",reinterpret_cast<HANDLE>(UINT_PTR(safety_.reason())+1));
+    bit(L"SMBDisplay.Admin",elevated_);
     bit(L"SMBDisplay.Hold",resident_.paused || safety_.userHold());
     bit(L"SMBDisplay.Active",safety_.active() && input_.installed());
     bit(L"SMBDisplay.DeskKey",safety_.editorKey());
@@ -86,6 +87,8 @@ void App::startupOption(bool toggleAuto) {
 void App::settle(UINT delay,bool restart) {
     if(closing_ || measuring_) return;
     if(restart) retries_=0;
+    if(safety_.active()){lastPause_=Reason::Topology;++topologyStops_;}
+    KillTimer(owner_,deviceTimer);
     changing_=true;resumeAfterEdit_=false;
     snap_.stop();watchFocus(false);
     safety_.stop(Reason::Topology,false);
@@ -119,14 +122,95 @@ bool localDesktop() {
     CloseDesktop(desk);return ok;
 }
 }
+// Hand over to a single copy of this executable via the normal UAC prompt.
+// The elevated copy has no command channel from the ordinary instance.
+namespace {
+bool sameAccount(HANDLE proc) noexcept {
+    HANDLE peer{};
+    if(!OpenProcessToken(proc,TOKEN_QUERY,&peer))return false;
+    alignas(TOKEN_USER) BYTE other[TOKEN_USER_MAX_SIZE]{},ours[TOKEN_USER_MAX_SIZE]{};
+    DWORD n{};
+    const bool ok=GetTokenInformation(peer,TokenUser,other,sizeof(other),&n) &&
+        GetTokenInformation(GetCurrentProcessToken(),TokenUser,ours,sizeof(ours),&n) &&
+        EqualSid(reinterpret_cast<TOKEN_USER*>(other)->User.Sid,reinterpret_cast<TOKEN_USER*>(ours)->User.Sid);
+    CloseHandle(peer);return ok;
+}
+}
+Handoff receiveHandoff(DWORD parent) {
+    if(!administrator() || !parent || parent==GetCurrentProcessId())return Handoff::Refused;
+    HWND owner=FindWindowW(hostClass,L"SMB Display");
+    DWORD pid{},session{},ours{};
+    if(!owner || !GetWindowThreadProcessId(owner,&pid) || pid!=parent ||
+       !ProcessIdToSessionId(parent,&session) || !ProcessIdToSessionId(GetCurrentProcessId(),&ours) ||
+       session!=ours)return Handoff::Refused;
+    const auto binary=executablePath();
+    HANDLE peer=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,parent);
+    if(!peer)return Handoff::Refused;
+    wchar_t path[2048]{};DWORD size=DWORD(std::size(path));
+    Handoff result=Handoff::Refused;
+    if(QueryFullProcessImageNameW(peer,0,path,&size) && !_wcsicmp(path,binary.c_str()) && sameAccount(peer)) {
+        // The Shell may schedule us before returning the child handle to the parent.
+        for(int i=0;i<100 && WaitForSingleObject(peer,20)==WAIT_TIMEOUT;++i) {
+            if(reinterpret_cast<UINT_PTR>(GetPropW(owner,L"SMBDisplay.Candidate"))!=GetCurrentProcessId())continue;
+            DWORD_PTR response{};
+            if(SendMessageTimeoutW(owner,wmHandoff,GetCurrentProcessId(),0,
+                 SMTO_BLOCK|SMTO_ABORTIFHUNG,2500,&response) &&
+               (response==UINT_PTR(Handoff::ResumeKnown) || response==UINT_PTR(Handoff::Paused)) &&
+               WaitForSingleObject(peer,7000)==WAIT_OBJECT_0)result=Handoff(response);
+            break;
+        }
+    }
+    CloseHandle(peer);
+    return result;
+}
+void App::closeCandidate() noexcept {
+    if(owner_){KillTimer(owner_,handoffTimer);RemovePropW(owner_,L"SMBDisplay.Candidate");}
+    if(replacement_){CloseHandle(replacement_);replacement_=nullptr;}
+}
+bool App::requestAdmin() {
+    if(elevated_ || replacement_ || measuring_ || changing_ || closing_ || trial_ || studio_ ||
+       !localDesktop())return false;
+    const auto file=executablePath(),dir=file.parent_path();
+    const auto args=L"--substituir="+std::to_wstring(GetCurrentProcessId());
+    SHELLEXECUTEINFOW cmd{};cmd.cbSize=sizeof(cmd);cmd.hwnd=owner_;cmd.lpVerb=L"runas";
+    cmd.lpFile=file.c_str();cmd.lpDirectory=dir.c_str();cmd.lpParameters=args.c_str();
+    cmd.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;
+    cmd.nShow=SW_SHOWNORMAL;
+    if(!ShellExecuteExW(&cmd) || !cmd.hProcess) {
+        balloon(L"Acesso de administrador não concedido. O SMB Display continua no modo comum.");
+        if(!safety_.active() && safety_.reason()==Reason::Desktop && resident_.available() &&
+           !safety_.userHold())settle(250);
+        return false;
+    }
+    replacement_=cmd.hProcess;
+    auto pid=GetProcessId(replacement_);
+    if(!pid || !SetPropW(owner_,L"SMBDisplay.Candidate",reinterpret_cast<HANDLE>(UINT_PTR(pid))) ||
+       !SetTimer(owner_,handoffTimer,5000,nullptr)) {
+        closeCandidate();balloon(L"Não foi possível reabrir. A sessão atual foi mantida.");return false;
+    }
+    return true;
+}
+void App::adminOption() {
+    auto link=userStartup();auto entry=link.read();
+    if(entry.mode!=StartupMode::Automatic)return;
+    entry.promptForAdmin=!entry.promptForAdmin;
+    if(!link.write(entry)) {alert(L"Não foi possível atualizar o atalho de início.");return;}
+    balloon(entry.promptForAdmin?
+        L"No próximo login o Windows pedirá permissão para usar terminais de administrador.":
+        L"No próximo login o aplicativo abrirá no modo comum.");
+}
 void App::autorun() {
-    if(!userStartup_ || !resident_.available() || trial_ || studio_ || changing_ || closing_ ||
+    if(!userStartup_ || !resident_.available() || trial_ || studio_ || changing_ || closing_ || replacement_ ||
        !trayAdded_ || measuring_ || safety_.active() || safety_.userHold()) return;
     if(source_==Source::Mismatch || source_==Source::Missing || source_==Source::Backup ||
        source_==Source::Invalid || screens_.size()<2) {
         if(source_==Source::Mismatch && ++retries_<=3) settle(2300,false);
         else if(source_!=Source::Mismatch) stop(Reason::Conflict);
         return;
+    }
+    if(!knownExtras(saved_,screens_)) {
+        stop(Reason::Topology);
+        balloon(L"Tela nova. Abra Editar mesa e escolha a passagem em Telas extras.");return;
     }
     Registration link=userStartup().read();
     if(!resident_.allowed(link,{saved_,source_},screens_)) {
@@ -143,6 +227,12 @@ void App::autorun() {
         stop(Reason::Unavailable);
         if(++retries_<=3) settle(1800,false);
         return;
+    }
+    // Ask only once, after verifying this user's existing sign-in link and
+    // physical desk. Defer mouse input until the consent dialog has closed.
+    if(std::exchange(promptAtLogin_,false) && link.promptForAdmin && !elevated_) {
+        if(requestAdmin()){loginPending_=true;return;}
+        if(changing_ || safety_.userHold() || !resident_.available() || studio_ || !localDesktop())return;
     }
     const auto permit=safety_.ticket();
     if(!safety_.prepareResident(permit)) {
@@ -161,16 +251,18 @@ App::App(std::filesystem::path file):file_(std::move(file)) {}
 App::~App(){shut();}
 void App::shut() noexcept {
     if(closing_) return;
-    closing_=true;
+    closing_=true;photoKeys_.release();picker_.close();
+    closeCandidate();
     watchFocus(false);snap_.close();studio_.reset();eventOwner_=nullptr;
     safety_.stop(Reason::Idle,false);
     input_.end();safety_.close();
     if(trayAdded_) Shell_NotifyIconW(NIM_DELETE,&tray_);
     if(owner_) {
         if(sessionNotifications_) WTSUnRegisterSessionNotification(owner_);
-        KillTimer(owner_,checkTimer);KillTimer(owner_,shellTimer);
+        KillTimer(owner_,checkTimer);KillTimer(owner_,shellTimer);KillTimer(owner_,deviceTimer);
         RemovePropW(owner_,L"SMBDisplay.Active");
         RemovePropW(owner_,L"SMBDisplay.Reason");
+        RemovePropW(owner_,L"SMBDisplay.Admin");
         RemovePropW(owner_,L"SMBDisplay.Hold");
         RemovePropW(owner_,L"SMBDisplay.Hotkeys");
         RemovePropW(owner_,L"SMBDisplay.DeskKey");
@@ -180,6 +272,7 @@ void App::shut() noexcept {
     owner_=nullptr;
 }
 void App::fail() noexcept {
+    photoKeys_.release();picker_.close();
     resident_.paused=true;watchFocus(false);snap_.stop();studio_.reset();
     safety_.stop(Reason::Fault,false);
     input_.end();inspectState();trial_=false;resumeAfterEdit_=false;
@@ -188,8 +281,39 @@ void App::fail() noexcept {
         Shell_NotifyIconW(NIM_MODIFY,&tray_);
     }
 }
+void App::syncPhotos() {
+    if(!safety_.active() || !input_.installed() || measuring_ || changing_ || closing_ ||
+       !trayAdded_ || studio_ || trial_ || !owner_) {
+        photoKeys_.release();picker_.close();
+        if(owner_)RemovePropW(owner_,L"SMBDisplay.Photos");
+        return;
+    }
+    const auto& keys=saved_.prefs.capture;
+    photoKeys_.bind(owner_,keys);
+    auto missing=photoKeys_.missing();
+    if(missing && missing!=photoMissing_) {
+        std::wstring busy=L"Atalho em uso. ";
+        for(unsigned i=0;i<photo::keyCount;++i)if(missing&(1u<<i))
+            busy+=(i==0?L"Print Screen":i==1?L"Shift + Print Screen":photoLabel(keys.macro,i==3))+std::wstring(L"  ");
+        balloon(busy+L"Confira Capturas.");
+    }
+    photoMissing_=missing;
+    if(photoKeys_.active())SetPropW(owner_,L"SMBDisplay.Photos",reinterpret_cast<HANDLE>(UINT_PTR(photoKeys_.active())));
+    else RemovePropW(owner_,L"SMBDisplay.Photos");
+}
+void App::capture(photo::Mode mode) {
+    if(!safety_.active() || !input_.installed() || changing_ || closing_ || studio_ || trial_ ||
+       measuring_ || !trayAdded_ || !localDesktop())return;
+    if(picker_.visible()){picker_.close();return;}
+    try {
+        if(!sameWorkspace(screens_,discover())) {settle();return;}
+        if(picker_.open(owner_,screens_,mode,safety_))return;
+    }catch(...) {picker_.close();}
+    balloon(L"Não foi possível abrir o recorte. A área de transferência foi preservada.");
+}
 void App::refresh() {
     updateZones();
+    syncPhotos();
     inspectState();
     auto state=safety_.reason();
     auto iconId=safety_.active()?102:103;
@@ -211,7 +335,7 @@ void App::refresh() {
         tray_.uVersion=NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION,&tray_);
     } else if(!Shell_NotifyIconW(NIM_MODIFY,&tray_)) {
-        safety_.stop(Reason::Fault,false);input_.end();trayAdded_=false;inspectState();
+        safety_.stop(Reason::Fault,false);input_.end();snap_.stop();syncPhotos();trayAdded_=false;inspectState();
         if(userStartup_ && shellRetries_++<12) SetTimer(owner_,shellTimer,2000,nullptr);
     }
 }
@@ -227,10 +351,13 @@ void App::alert(const std::wstring& message) {
 }
 void App::stateChanged() {
     if(!safety_.active()) {
+        photoKeys_.release();picker_.close();
+        if(safety_.reason()!=Reason::Editing && safety_.reason()!=Reason::Topology)lastPause_=safety_.reason();
         snap_.stop();input_.end();
         if(safety_.userHold() || safety_.reason()!=Reason::Editing)resumeAfterEdit_=false;
         if(studio_) {
-            studio_->notice(safety_.verified(),liveKeys_,resumeAfterEdit_);
+            editorTicket_=safety_.ticket();
+            studio_->notice(safety_.responsive(),liveKeys_,resumeAfterEdit_);
             if(trial_ && !changing_) studio_->show(true);
         }
         if(safety_.userHold() || safety_.reason()==Reason::Emergency) resident_.paused=true;
@@ -239,7 +366,7 @@ void App::stateChanged() {
            safety_.reason()==Reason::Position) resident_.paused=true;
         watchFocus(resident_.available() && waiting && !studio_ && !trial_);
         if(!studio_ && safety_.reason()==Reason::Emergency)
-            balloon(safety_.verified()?L"Emergência confirmada. Motor suspenso.":L"Motor suspenso. Mantenha a tecla de emergência pressionada por um instante para confirmar.");
+            balloon(L"Cursor e encaixe pausados. Para retomar, escolha Ativar cursor e zonas na bandeja.");
         trial_=false;
     }
     refresh();
@@ -260,22 +387,30 @@ void App::edit() {
     }
     auto displays=discover();
     if(displays.size()<2) {stop(Reason::Topology);alert(L"Conecte duas telas no modo Estender para editar a mesa.");return;}
-    if(fingerprint(displays)!=fingerprint(screens_)){settle();return;}
+    if(!sameWorkspace(displays,screens_)){settle();return;}
     resumeAfterEdit_=safety_.active() && !safety_.userHold() && input_.installed();
     stop(Reason::Editing);
     const bool available=zonesReady();
     auto initial=available?snap_.settings():zones::examples(zones::workspace(saved_,screens_));
-    studio_=std::make_shared<zones::Studio>(owner_,saved_,screens_,std::move(initial),previousDesk_);
-    studio_->notice(safety_.verified(),liveKeys_,resumeAfterEdit_);
+    auto draft=saved_;
+    const bool added=suggestDocks(draft,screens_);
+    // Keep the legacy file unchanged until the first dock is confirmed.
+    if(added && saved_.docks.empty())draft.prefs.pauseFullScreen=false;
+    studio_=std::make_shared<zones::Studio>(owner_,std::move(draft),screens_,std::move(initial),previousDesk_);
+    editorTicket_=safety_.ticket();
+    studio_->notice(safety_.responsive(),liveKeys_,resumeAfterEdit_);
     studio_->open();inspectState();
+    studio_->startPage(added?zones::Action::TabDocks:zones::Action::TabZone,photoMissing_);
     if(!safety_.ready() || !safety_.editorKey())
         studio_->error(L"Atalho ocupado. Escolha outra combinação em Opções e aplique.");
     else if(source_!=Source::Primary && source_!=Source::Missing)
         studio_->error(settingsState(source_));
+    else if(added)studio_->error(L"Tela nova. Confira a saída sugerida ou escolha outra borda.");
 }
 bool App::applyDesk(const zones::DeskState& next) {
     const auto& proposed=next.setup;
-    if(changing_ || !matches(proposed,discover()) || issue(proposed,screens_)!=Issue::Ok) {
+    if(changing_ || !sameWorkspace(screens_,discover()) || issue(proposed,screens_)!=Issue::Ok ||
+       !knownExtras(proposed,screens_)) {
         studio_->error(L"Confira a posição e a conexão das telas antes de aplicar.");return false;
     }
     auto oldKeys=liveKeys_,keys=proposed.prefs.keys;
@@ -284,7 +419,8 @@ bool App::applyDesk(const zones::DeskState& next) {
         if(!safety_.start(owner_,keys) || !safety_.editorKey()) {
             safety_.start(owner_,oldKeys);
             resumeAfterEdit_=false;resident_.paused=true;
-            studio_->notice(safety_.verified(),liveKeys_,false);
+            editorTicket_=safety_.ticket();
+            studio_->notice(safety_.responsive(),liveKeys_,false);
             studio_->error(L"Atalho ocupado. Escolha outra combinação em Opções.");return false;
         }
         liveKeys_=keys;
@@ -292,7 +428,8 @@ bool App::applyDesk(const zones::DeskState& next) {
     auto error=[&](const wchar_t* text) {
         if(rebind){liveKeys_=oldKeys;safety_.start(owner_,oldKeys);}
         resumeAfterEdit_=false;resident_.paused=true;
-        studio_->notice(safety_.verified(),liveKeys_,false);
+        editorTicket_=safety_.ticket();
+        studio_->notice(safety_.responsive(),liveKeys_,false);
         studio_->error(text);
     };
     const bool changed=zonesReady() && (saved_!=proposed || snap_.settings()!=next.book);
@@ -304,7 +441,12 @@ bool App::applyDesk(const zones::DeskState& next) {
         error(L"Não foi possível salvar a mesa. O rascunho continua aberto.");return false;
     }
     // Preserve the last successful version across failed writes and no-op saves.
-    if(previous)previousDesk_=std::move(previous);
+    if(previous) {
+        suggestDocks(previous->setup,screens_);
+        if(issue(previous->setup,screens_)==Issue::Ok && knownExtras(previous->setup,screens_))
+            previousDesk_=std::move(previous);
+        else previousDesk_.reset();
+    }
     saved_=proposed;source_=Source::Primary;
     previousSignature_=saved_.signature;
     profileFile_=zones::bookFile(file_,saved_.signature);
@@ -316,28 +458,36 @@ bool App::applyDesk(const zones::DeskState& next) {
 void App::finishDesk(zones::Action a) {
     auto current=studio_;
     if(!current || trial_)return;
+    const bool activateNow=a==zones::Action::ApplyAndStart;
+    const bool saving=a==zones::Action::Apply || activateNow;
+    const auto ticket=editorTicket_;
+    if((activateNow || a==zones::Action::Trial) && ticket!=safety_.ticket()) {
+        stateChanged();return;
+    }
     if(a==zones::Action::Trial) {
         const auto proposal=current->calibration();
-        if(!activate(proposal,true) && current==studio_)current->notice(safety_.verified(),liveKeys_,resumeAfterEdit_);
+        if(!activate(proposal,true,ticket) && current==studio_)current->notice(safety_.responsive(),liveKeys_,resumeAfterEdit_);
         return;
     }
-    if(a==zones::Action::Apply && !applyDesk(current->draft()))return;
+    if(saving && !applyDesk(current->draft()))return;
     if(current!=studio_)return;
     studio_.reset();current.reset();inspectState();
     const bool resume=resumeAfterEdit_ && !safety_.userHold() && !changing_ &&
                       safety_.reason()==Reason::Editing && safety_.ready() && safety_.editorKey();
     resumeAfterEdit_=false;
-    if(resume && userStartup_ && resident_.available()) {
+    if(activateNow && ticket==safety_.ticket()) {
+        activate(saved_,false,ticket);
+    } else if(resume && userStartup_ && resident_.available()) {
         autorun();
-    } else if(resume && safety_.verified() && localDesktop() && !resident_.locked && !resident_.sleeping &&
+    } else if(resume && safety_.responsive() && localDesktop() && !resident_.locked && !resident_.sleeping &&
               !resident_.disconnected && source_==Source::Primary && matches(saved_,discover())) {
         const auto permit=safety_.ticket();
-        if(safety_.ping(permit) && input_.begin(saved_,screens_,permit,false))refresh();
+        if(safety_.prepareResident(permit) && input_.begin(saved_,screens_,permit,false))refresh();
         else stateChanged();
     } else if(safety_.reason()==Reason::Editing)stop(Reason::Idle);
     else stateChanged();
-    if(a==zones::Action::Apply) {
-        if(!safety_.active())balloon(L"Mesa salva. Motor suspenso. Use Ativar cursor na bandeja.");
+    if(saving) {
+        if(!safety_.active())balloon(L"Mesa salva. Para voltar a usar, escolha Ativar cursor e zonas na bandeja.");
         else if(!snap_.settings().profile().enabled)balloon(L"Mesa salva. Cursor ativo, encaixe desligado neste perfil.");
         else if(snap_.running()) {
             auto key=snap_.settings().profile().modifier;
@@ -347,7 +497,7 @@ void App::finishDesk(zones::Action a) {
         }
     }
 }
-bool App::activate(const Settings& s,bool trial) {
+bool App::activate(const Settings& s,bool trial,unsigned permit) {
     if(measuring_ || changing_ || !trayAdded_ || (!trial && studio_)) return false;
     if(!safety_.ready() || !safety_.editorKey()) {
         alert(L"Os dois atalhos precisam estar livres. Abra Opções para alterá-los.");return false;
@@ -355,30 +505,29 @@ bool App::activate(const Settings& s,bool trial) {
     if(s.prefs.keys!=liveKeys_) {
         alert(L"Aplique os novos atalhos antes do teste.");return false;
     }
-    if(!safety_.verified()) {
-        alert(L"Primeiro confirme a emergência.\n\nFeche esta mensagem e pressione "+chordName(liveKeys_.stop)+
-            L" por um instante. O motor continuará suspenso. Depois escolha novamente a ação.");
+    if(!trial && source_!=Source::Primary) {alert(settingsState(source_));return false;}
+    if(!knownExtras(s,screens_)) {
+        balloon(L"Escolha em Telas extras por onde passar o mouse. Salve para ativar.");
+        if(!trial)edit();
         return false;
     }
-    if(!trial && source_!=Source::Primary) {alert(settingsState(source_));return false;}
-    auto permit=safety_.ticket();
-    if(!trial) {
-        auto text=L"Ativar o cursor nesta mesa?\n\nPara suspender imediatamente, pressione "+chordName(liveKeys_.stop)+
-                  L".\nPara um teste de 15 segundos, abra Editar mesa.";
-        if(MessageBoxW(owner_,text.c_str(),L"SMB Display",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION|MB_TOPMOST)!=IDYES)
-            return false;
+    if(permit!=safety_.ticket() || resident_.locked || resident_.disconnected || resident_.sleeping ||
+       !localDesktop() || !matches(s,discover()))return false;
+    if(!safety_.prepareUser(permit,trial)) {
+        if(permit==safety_.ticket())alert(L"Não foi possível verificar a pausa de emergência. O cursor continua com o Windows.");
+        return false;
     }
-    if(changing_ || permit!=safety_.ticket() || !matches(s,discover())) return false;
     if(trial && studio_) studio_->show(false);
     trial_=trial;
     if(!input_.begin(s,screens_,permit,trial)) {
         if(trial_ && studio_) studio_->show(true);
-        trial_=false;refresh();
-        alert(L"Motor suspenso. Verifique telas, confinamento do cursor, aplicativos excluídos e tela cheia.");
+        trial_=false;stateChanged();
+        if(!safety_.userHold())balloon(L"Cursor pausado. Verifique telas, jogos em tela cheia e aplicativos em pausa.");
         return false;
     }
     refresh();
     if(safety_.active() && !trial && !safety_.userHold()) {
+        resident_.paused=false;
         const auto link=userStartup().read();
         if(link.mode==StartupMode::Automatic && link.signature==s.signature) {
             userStartup_=true;resident_.expected=link.signature;resident_.paused=false;
@@ -388,7 +537,9 @@ bool App::activate(const Settings& s,bool trial) {
 }
 void App::topology() {
     screens_=discover();
-    if(studio_ && !matches(studio_->calibration(),screens_)) studio_.reset();
+    if(studio_ && !sameWorkspace(studio_->screens(),screens_))studio_.reset();
+    if(previousDesk_ && (!knownExtras(previousDesk_->setup,screens_) ||
+                         issue(previousDesk_->setup,screens_)!=Issue::Ok))previousDesk_.reset();
     if(!zones::recoverDesk(file_))throw std::runtime_error("Pending desk recovery");
     auto loaded=load(file_,screens_);
     saved_=std::move(loaded.value);source_=loaded.source;
@@ -439,7 +590,7 @@ void App::updateZones() {
     if(reflowPending_ && snap_.running()){reflowPending_=false;snap_.reflow();}
 }
 void App::saveZones(const zones::Book& next) {
-    if(!zonesReady() || changing_ || !matches(saved_,discover()))throw std::runtime_error("Desk changed");
+    if(!zonesReady() || changing_ || !sameWorkspace(screens_,discover()))throw std::runtime_error("Desk changed");
     auto previous=snap_.settings();
     zones::saveBook(profileFile_,next);
     if(next!=previous)previousDesk_=zones::DeskState{saved_,std::move(previous)};
@@ -455,26 +606,38 @@ void App::profile(unsigned index) {
 }
 void App::diagnostics() {
     const auto prior=safety_.reason();
-    stop(Reason::Idle);
     auto st=input_.stats();
     std::wostringstream o;
-    o<<L"SMB Display 0.4.0   |   Antes do diagnóstico   "<<label(prior)<<L"\n"<<settingsState(source_)
+    o<<L"SMB Display 0.5.0   |   Estado atual   "<<label(prior)<<L"\n"<<settingsState(source_)
      <<L"\n\n"<<describe(screens_)<<L"Suspensão   "<<chordName(liveKeys_.stop)
-     <<(safety_.ready()?safety_.verified()?L"  (confirmada)":L"  (aguarda tecla)":L"  (indisponível)")
+     <<(safety_.ready()?safety_.responsive()?L"  (verificada automaticamente)":L"  (verificação pendente)":L"  (indisponível)")
      <<L"\nEditar mesa   "<<chordName(liveKeys_.edit)<<(safety_.editorKey()?L"":L"  (indisponível)")
-     <<L"\n\nÚltima sessão   "<<st.moves<<L" movimentos, "<<st.crossings<<L" passagens"
+     <<L"\n\nSessão   "<<st.moves<<L" movimentos, "<<st.crossings<<L" passagens"
      <<L"\nApoio Raw Input   "<<st.rawFallbacks<<L"   |   Limites   "<<st.stops;
+    o<<L"\nCom o Terminal em foco   "<<st.terminalCrossings<<L" passagens   |   "<<snap_.terminalSnaps()<<L" encaixes de terminal";
+    o<<L"\nAcesso   "<<(elevated_?L"Administrador":L"Comum");
+    o<<L"\nTrocas de foco   "<<st.focusChanges<<L"   |   Amostras nas bordas   "<<st.edgeSamples
+     <<L"\nMovimentos confinados no arrasto   "<<st.dragClips
+     <<L"\nAvisos de dispositivo sem mudança de tela   "<<ignoredDevices_
+     <<L"   |   Pausas de vídeo   "<<topologyStops_;
+    if(lastPause_!=Reason::Idle)o<<L"\nÚltima pausa   "<<label(lastPause_);
     if(st.moves) o<<std::fixed<<std::setprecision(2)<<L"\nProcessamento local   "<<st.meanUs()
                   <<L" µs em média   |   Pico   "<<st.peakUs()<<L" µs";
     if(zonesReady()) {
         auto& book=snap_.settings();
-        o<<L"\n\nZonas   "<<book.profile().name<<L"   |   "<<book.profile().items.size()
+        o<<L"\n\nMesa   "<<book.deskName<<L"   |   "<<book.others.size()+1<<L" versão(ões)";
+        o<<L"\nZonas   "<<book.profile().name<<L"   |   "<<book.profile().items.size()
          <<L" zonas   |   "<<snap_.tracked()<<L" janelas acompanhadas";
     }
-    o<<L"\n\nO diagnóstico mantém o motor suspenso.";
+    o<<L"\nCapturas   ";
+    if(!photoKeys_.active())o<<L"Sem atalhos ativos";
+    else for(unsigned i=0;i<photo::keyCount;++i)if(photoKeys_.active()&(1u<<i))
+        o<<(i==0?L"Print Screen":i==1?L"Shift + Print Screen":photoLabel(saved_.prefs.capture.macro,i==3))<<L"   ";
+    o<<L"\n\nEsta consulta não altera a pausa.";
     alert(o.str());
 }
 void App::menu() {
+    const auto menuTicket=safety_.ticket();
     const auto entry=userStartup().read();
     const bool linked=entry.mode==StartupMode::Automatic || entry.mode==StartupMode::Tray;
     const bool canEdit=entry.mode!=StartupMode::Foreign;
@@ -489,6 +652,17 @@ void App::menu() {
     add(Calibrate,L"Editar mesa\t"+chordName(liveKeys_.edit),!changing_);
     if(ready) {
         auto& b=snap_.settings();
+        if(auto desks=CreatePopupMenu()) {
+            auto version=[&](std::wstring text,UINT_PTR id,bool active) {
+                for(size_t j=0;(j=text.find(L'&',j))!=text.npos;j+=2)text.insert(j,1,L'&');
+                AppendMenuW(desks,MF_STRING|(active?MF_CHECKED:0),id,text.c_str());
+            };
+            version(b.deskName,OpenDesks,true);
+            for(size_t i=0;i<b.others.size();++i)version(b.others[i].name,FirstDesk+i,false);
+            AppendMenuW(desks,MF_SEPARATOR,0,nullptr);
+            AppendMenuW(desks,MF_STRING,OpenDesks,L"Gerenciar mesas...");
+            AppendMenuW(popup,MF_POPUP,reinterpret_cast<UINT_PTR>(desks),L"Mesas");
+        }
         auto sub=CreatePopupMenu();
         if(sub) {
             for(size_t i=0;i<b.layouts.size();++i) {
@@ -498,16 +672,25 @@ void App::menu() {
             }
             AppendMenuW(popup,MF_POPUP|(studio_?MF_GRAYED:0),reinterpret_cast<UINT_PTR>(sub),L"Perfil de zonas");
         }
+        add(OpenDocks,L"Telas extras e passagens...");
+        add(OpenPhotos,L"Capturas e mouse...");
         add(SwitchZones,L"Encaixar janelas",!studio_);
         if(b.profile().enabled)CheckMenuItem(popup,SwitchZones,MF_BYCOMMAND|MF_CHECKED);
     }
-    add(Enable,L"Ativar cursor",!safety_.active() && !studio_ && !changing_);
-    add(Pause,L"Suspender\t"+chordName(liveKeys_.stop));
-    add(Inspect,L"Diagnóstico");
+    if(safety_.active())add(Pause,L"Pausar\t"+chordName(liveKeys_.stop));
+    else if(!studio_)add(Enable,L"Ativar cursor e zonas",!changing_ && source_==Source::Primary);
+    else if(resumeAfterEdit_)add(Pause,L"Manter em pausa ao fechar");
+    add(Inspect,L"Ver diagnóstico");
+    if(elevated_)add(0,L"Terminais de administrador habilitados",false);
+    else add(AdminOnce,L"Reabrir como administrador",!studio_ && !trial_ && !changing_ && !replacement_);
     AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
     add(StartWindows,canEdit?L"Iniciar com o Windows":L"Início gerenciado por outra cópia",canEdit);
     add(ActivateKnown,L"Ativar o cursor na mesa reconhecida",linked &&
         (entry.mode==StartupMode::Automatic || source_==Source::Primary));
+    if(entry.mode==StartupMode::Automatic) {
+        add(AdminLogin,L"Pedir acesso de administrador no login");
+        if(entry.promptForAdmin)CheckMenuItem(popup,AdminLogin,MF_BYCOMMAND|MF_CHECKED);
+    }
     if(linked) CheckMenuItem(popup,StartWindows,MF_BYCOMMAND|MF_CHECKED);
     if(entry.mode==StartupMode::Automatic) CheckMenuItem(popup,ActivateKnown,MF_BYCOMMAND|MF_CHECKED);
     AppendMenuW(popup,MF_SEPARATOR,0,nullptr);add(Exit,L"Sair");
@@ -518,7 +701,16 @@ void App::menu() {
     DestroyMenu(popup);
     PostMessageW(owner_,WM_NULL,0,0);
     if(id>=FirstProfile && id<FirstProfile+zones::maxProfiles) {profile(id-FirstProfile);return;}
+    if(id>=FirstDesk && id<FirstDesk+zones::maxDesks) {
+        if(!studio_ && !changing_){edit();if(studio_)studio_->switchVersion(id-FirstDesk);}
+        return;
+    }
     switch(id) {
+    case OpenDesks:case OpenDocks:case OpenPhotos:
+        edit();
+        if(studio_)studio_->startPage(id==OpenDesks?zones::Action::TabDesks:
+                                     id==OpenDocks?zones::Action::TabDocks:zones::Action::TabPhotos,photoMissing_);
+        break;
     case SwitchZones:
         if(zonesReady() && !studio_) {
             auto next=snap_.settings();next.profile().enabled=!next.profile().enabled;
@@ -526,7 +718,9 @@ void App::menu() {
         }
         break;
     case Calibrate:edit();break;
-    case Enable:activate(saved_,false);break;
+    case Enable:activate(saved_,false,menuTicket);break;
+    case AdminOnce:requestAdmin();break;
+    case AdminLogin:adminOption();break;
     case Pause:stop(Reason::Idle);break;
     case Inspect:diagnostics();break;
     case StartWindows:startupOption(false);break;
@@ -548,9 +742,18 @@ LRESULT CALLBACK App::dispatch(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept {
 }
 LRESULT App::handle(UINT msg,WPARAM wp,LPARAM lp) {
     if(!measuring_) {
+        if(msg==photo::done) {
+            if(picker_.visible() && picker_.handle()==reinterpret_cast<HWND>(lp)) {
+                picker_.close();
+                if(wp==2)balloon(L"Não foi possível copiar a imagem. Tente o recorte novamente.");
+            }
+            return 0;
+        }
+        if(msg==WM_HOTKEY)if(auto mode=photoKeys_.action(wp,lp)){capture(*mode);return 0;}
         if(msg==zones::openStudio){edit();return 0;}
         if(msg==zones::wmFinishZones) {
-            if(studio_ && reinterpret_cast<HWND>(lp)==studio_->panel())finishDesk(zones::Action(wp));
+            if(studio_ && reinterpret_cast<HWND>(lp)==studio_->panel() &&
+               studio_->consume(zones::Action(wp)))finishDesk(zones::Action(wp));
             return 0;
         }
         if(msg==zones::wmZonesFailed) {studio_.reset();stop(Reason::Fault);return 0;}
@@ -561,18 +764,65 @@ LRESULT App::handle(UINT msg,WPARAM wp,LPARAM lp) {
         trayAdded_=false;settle(1500);return 0;
     }
     if(msg==WM_DISPLAYCHANGE || msg==WM_DPICHANGED ||
-       (msg==WM_DEVICECHANGE && (wp==DBT_DEVNODES_CHANGED || wp==DBT_DEVICEARRIVAL ||
-                                wp==DBT_DEVICEREMOVECOMPLETE)) ||
        (msg==WM_SETTINGCHANGE && (wp==SPI_SETWORKAREA || wp==SPI_SETLOGICALDPIOVERRIDE))) {
         settle();return TRUE;
     }
+    if(msg==WM_DEVICECHANGE && (wp==DBT_DEVNODES_CHANGED || wp==DBT_DEVICEARRIVAL ||
+                                wp==DBT_DEVICEREMOVECOMPLETE)) {
+        // Hub, audio and HID notifications do not imply a display change.
+        // A display notification still stops immediately. A second read
+        // closes the gap when device enumeration precedes a mode change.
+        if(!changing_ && !measuring_) {
+            try {
+                if(!sameWorkspace(screens_,discover()) || !SetTimer(owner_,deviceTimer,300,nullptr))settle();
+            } catch(...) {settle();}
+        }
+        return TRUE;
+    }
     switch(msg) {
+    case wmCounters: {
+        // Read-only, aggregate counters. No messages containing pointers,
+        // titles, input coordinates, window handles or user strings.
+        auto stats=input_.stats();
+        switch(wp) {
+        case 0:return LRESULT(stats.crossings);
+        case 1:return LRESULT(stats.terminalCrossings);
+        case 2:return LRESULT(snap_.terminalSnaps());
+        case 3:return LRESULT(ignoredDevices_);
+        case 4:return LRESULT(topologyStops_);
+        default:return 0;
+        }
+    }
+    case wmHandoff: {
+        if(!replacement_ || !wp || wp!=GetProcessId(replacement_) ||
+           WaitForSingleObject(replacement_,0)!=WAIT_TIMEOUT || studio_ || trial_ || changing_ ||
+           measuring_ || closing_)return 0;
+        const bool resume=userStartup_ && resident_.available() && (safety_.active() || loginPending_) &&
+                          !safety_.userHold() && source_==Source::Primary;
+        closeCandidate();
+        safety_.stop(Reason::Idle,false);
+        PostQuitMessage(0);
+        return LRESULT(resume && !safety_.userHold()?Handoff::ResumeKnown:Handoff::Paused);
+    }
     case WM_TIMER:
+        if(wp==handoffTimer && replacement_) {
+            closeCandidate();balloon(L"A sessão atual foi mantida. Confira a autorização do Windows.");
+            if(std::exchange(loginPending_,false))autorun();
+        }
         if(wp==checkTimer) reconnect();
+        if(wp==deviceTimer) {
+            KillTimer(owner_,deviceTimer);
+            if(!changing_ && !measuring_) {
+                try {
+                    if(!sameWorkspace(screens_,discover()))settle();
+                    else ++ignoredDevices_;
+                }catch(...){settle();}
+            }
+        }
         if(wp==contextTimer) {
             if(!resident_.available() || safety_.reason()!=Reason::Exclusive || safety_.userHold() ||
                changing_ || studio_ || closing_) KillTimer(owner_,contextTimer);
-            else if(Input::contextAvailable()) settle(350);
+            else if(Input::contextAvailable(saved_.prefs.pauseFullScreen)) settle(80);
         }
         if(wp==shellTimer) {
             KillTimer(owner_,shellTimer);
@@ -585,7 +835,7 @@ LRESULT App::handle(UINT msg,WPARAM wp,LPARAM lp) {
         if(wp==46 && measuring_) {KillTimer(owner_,46);PostQuitMessage(0);}
         return 0;
     case focusChanged:
-        if(resident_.available() && !safety_.active() && !studio_ && focusObserver_) settle(500);
+        if(resident_.available() && !safety_.active() && !studio_ && focusObserver_) settle(80);
         return 0;
     case WM_WTSSESSION_CHANGE:
         if(wp==WTS_SESSION_LOCK || wp==WTS_SESSION_LOGOFF) {
@@ -618,9 +868,10 @@ LRESULT App::handle(UINT msg,WPARAM wp,LPARAM lp) {
     }
     return DefWindowProcW(owner_,msg,wp,lp);
 }
-int App::run(bool calibrate,bool measure,std::string entry) {
+int App::run(bool calibrate,bool measure,std::string entry,bool promptAtLogin) {
     measuring_=measure;
     userStartup_=!measure && !calibrate && !entry.empty();
+    promptAtLogin_=userStartup_ && promptAtLogin && !elevated_;
     if(userStartup_) resident_.expected=std::move(entry);
     auto exe=GetModuleHandleW(nullptr);
     WNDCLASSW c{};c.hInstance=exe;c.lpfnWndProc=dispatch;c.lpszClassName=hostClass;

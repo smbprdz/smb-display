@@ -75,7 +75,8 @@ void bind(Zone& z,const Surface& s,Rect r,Anchor a) {
     z.unit=ordered(box)?normalize(box,r):Rect{};
 }
 Target resolve(const Zone& z,const Profile& p,const Desk& desk) noexcept {
-    auto& s=desk.get(z.front);
+    auto& s=desk.get(z.front,z.extra);
+    if(!z.extra.empty() && s.display.width()<=0)return {{},{},Problem::Disconnected};
     auto r=offset(z.pixels,fixedPoint(s.work,z.anchor));
     if(p.adapt && !z.locked && (z.anchor==Anchor::Relative || full(z.anchor))) {
         auto ref=reference(s,z.anchor);
@@ -120,7 +121,7 @@ const Zone* at(const Profile& p,const Desk& d,Point point,bool onlyUsable,unsign
     return best;
 }
 int problems(const Profile& p,const Desk& d) noexcept {
-    int n=0;for(auto& z:p.items) if(!resolve(z,p,d).valid()) ++n;return n;
+    int n=0;for(auto& z:p.items) if(auto target=resolve(z,p,d);!target.valid() && target.problem!=Problem::Disconnected) ++n;return n;
 }
 unsigned nextId(const Profile& p) noexcept {
     unsigned max=0;
@@ -129,12 +130,12 @@ unsigned nextId(const Profile& p) noexcept {
     for(unsigned id=1;id<=limit;++id) if(!lookup(p,id)) return id;
     return 0;
 }
-unsigned add(Profile& p,const Desk& desk,bool front,Rect r,Anchor anchor,std::wstring name,unsigned ink) {
+unsigned add(Profile& p,const Desk& desk,bool front,Rect r,Anchor anchor,std::wstring name,unsigned ink,std::string_view extra) {
     if(p.items.size()>=limit || !usable(r)) return 0;
-    Zone item;item.id=nextId(p);item.front=front;
+    Zone item;item.id=nextId(p);item.front=front;item.extra=extra;
     item.name=name.empty()?L"Zona "+std::to_wstring(item.id):std::move(name);
     item.color=ink?ink:palette[(item.id-1)%std::size(palette)];
-    bind(item,desk.get(front),pixels(r),anchor);
+    bind(item,desk.get(front,extra),pixels(r),anchor);
     if(!resolve(item,p,desk).valid()) return 0;
     p.items.push_back(std::move(item));return p.items.back().id;
 }
@@ -148,22 +149,22 @@ Problem split(Profile& p,const Desk& d,unsigned id,bool across,double fraction) 
     if(across) first.r=second.l=std::round(a.area.l+a.area.width()*fraction);
     else first.b=second.t=std::round(a.area.t+a.area.height()*fraction);
     auto candidate=*z;candidate.aspect=false;
-    bind(candidate,d.get(z->front),first,z->anchor);
+    bind(candidate,d.get(z->front,z->extra),first,z->anchor);
     if(!resolve(candidate,p,d).valid())return Problem::Small;
-    if(!add(p,d,z->front,second,z->anchor))return Problem::Small;
+    if(!add(p,d,z->front,second,z->anchor,{},0,z->extra))return Problem::Small;
     *lookup(p,id)=std::move(candidate);return Problem::Ok;
 }
 Problem merge(Profile& p,const Desk& d,unsigned id,unsigned other) {
     auto* a=lookup(p,id);auto* b=lookup(p,other);
     if(!a || !b || a==b) return Problem::NoSelection;
     if(a->locked || b->locked) return Problem::Locked;
-    if(a->front!=b->front) return Problem::Incompatible;
+    if(a->front!=b->front || a->extra!=b->extra) return Problem::Incompatible;
     auto x=resolve(*a,p,d),y=resolve(*b,p,d);
     if(!x.valid() || !y.valid()) return Problem::Incompatible;
     auto r=united(x.area,y.area);
     bool aligned=(x.area.l==y.area.l && x.area.r==y.area.r) || (x.area.t==y.area.t && x.area.b==y.area.b);
     if(!aligned || area(r)>area(x.area)+area(y.area)+1.) return Problem::Incompatible;
-    auto& s=d.get(a->front);
+    auto& s=d.get(a->front,a->extra);
     if(!s.clear(r)) return Problem::Hidden;
     a->aspect=false;bind(*a,s,r,a->anchor==b->anchor?a->anchor:preferred(s,r));
     for(auto& rule:p.rules) if(rule.zone==other) rule.zone=id;
@@ -179,17 +180,17 @@ Problem duplicate(Profile& p,const Desk& d,unsigned id,unsigned& created) {
     if(p.items.size()>=limit) return Problem::Full;
     auto target=resolve(*z,p,d);
     if(!target.valid())return target.problem;
-    auto& s=d.get(z->front);
+    auto& s=d.get(z->front,z->extra);
     auto src=target.area;
     // Try adjacent cells before reducing a copy to fit free space.
     auto fits=[&](Rect r) {
         if(!s.clear(r))return false;
-        for(auto& existing:p.items) if(existing.front==z->front && resolve(existing,p,d).area.overlaps(r)) return false;
+        for(auto& existing:p.items) if(existing.front==z->front && existing.extra==z->extra && resolve(existing,p,d).area.overlaps(r)) return false;
         return true;
     };
     auto accept=[&](Rect r) {
         std::wstring name=z->name.substr(0,31)+L" (cópia)";
-        auto copy=add(p,d,z->front,r,preferred(s,r),name,z->color);
+        auto copy=add(p,d,z->front,r,preferred(s,r),name,z->color,z->extra);
         if(copy) created=copy;
         return copy!=0;
     };
@@ -201,7 +202,7 @@ Problem duplicate(Profile& p,const Desk& d,unsigned id,unsigned& created) {
         if(w<minWidth || h<minHeight) break;
         std::vector<double> xs{s.work.l},ys{s.work.t};
         for(auto r:s.holes){xs.push_back(r.r);ys.push_back(r.b);}
-        for(auto& e:p.items) if(e.front==z->front) {
+        for(auto& e:p.items) if(e.front==z->front && e.extra==z->extra) {
             auto r=resolve(e,p,d).area;xs.push_back(r.r);ys.push_back(r.b);
         }
         for(double x:xs)for(double y:ys) {
@@ -223,11 +224,11 @@ Problem duplicate(Profile& p,const Desk& d,unsigned id,unsigned& created) {
 Problem distribute(Profile& p,const Desk& d,const std::vector<unsigned>& ids,bool across) {
     if(ids.size()<2 || ids.size()>limit)return Problem::NoSelection;
     auto* first=lookup(p,ids.front());if(!first) return Problem::NoSelection;
-    auto& s=d.get(first->front);auto bounds=resolve(*first,p,d).area;
+    auto& s=d.get(first->front,first->extra);auto bounds=resolve(*first,p,d).area;
     std::vector<unsigned> order;
     for(auto id:ids) {
         auto* z=lookup(p,id);
-        if(!z || z->front!=first->front || std::find(order.begin(),order.end(),id)!=order.end())
+        if(!z || z->front!=first->front || z->extra!=first->extra || std::find(order.begin(),order.end(),id)!=order.end())
             return Problem::Incompatible;
         if(z->locked) return Problem::Locked;
         auto a=resolve(*z,p,d);
@@ -248,16 +249,16 @@ Problem distribute(Profile& p,const Desk& d,const std::vector<unsigned>& ids,boo
     }
     p=std::move(draft);return Problem::Ok;
 }
-void preset(Profile& p,const Desk& d,bool front,Preset kind) {
-    auto& s=d.get(front);
+void preset(Profile& p,const Desk& d,bool front,Preset kind,std::string_view extra) {
+    auto& s=d.get(front,extra);
     std::vector<unsigned> erase;
-    for(auto& z:p.items) if(z.front==front && !z.locked)erase.push_back(z.id);
+    for(auto& z:p.items) if(z.front==front && z.extra==extra && !z.locked)erase.push_back(z.id);
     for(unsigned id:erase)forget(p,id);
     if(kind==Preset::Empty)return;
     auto offer=[&](Rect r,Anchor a,std::wstring name) {
         if(!usable(r))return;
-        for(auto& z:p.items) if(z.front==front && z.locked && resolve(z,p,d).area.overlaps(r))return;
-        add(p,d,front,r,a,std::move(name));
+        for(auto& z:p.items) if(z.front==front && z.extra==extra && z.locked && resolve(z,p,d).area.overlaps(r))return;
+        add(p,d,front,r,a,std::move(name),0,extra);
     };
     auto unit=[&](Anchor a,const wchar_t* name){offer(reference(s,a),a,name);};
     if(!front && !s.holes.empty()) {
@@ -267,10 +268,10 @@ void preset(Profile& p,const Desk& d,bool front,Preset kind) {
             unit(Anchor::LeftOf,L"Esquerda");unit(Anchor::Over,L"Acima do notebook");unit(Anchor::RightOf,L"Direita");
         }
         unit(Anchor::Under,L"Abaixo do notebook");
-    } else offer(s.work,Anchor::Relative,L"Notebook");
+    } else offer(s.work,Anchor::Relative,extra.empty()?L"Notebook":L"Tela extra");
     if(kind==Preset::Halves || kind==Preset::Thirds) {
         std::vector<unsigned> initial;
-        for(auto& z:p.items)if(z.front==front && !z.locked)initial.push_back(z.id);
+        for(auto& z:p.items)if(z.front==front && z.extra==extra && !z.locked)initial.push_back(z.id);
         for(auto id:initial) {
             auto r=resolve(*lookup(p,id),p,d).area;
             bool across=r.width()>=r.height();
@@ -287,12 +288,12 @@ void changeAdaptation(Profile& p,const Desk& d,bool enabled) {
     if(enabled==p.adapt) return;
     for(auto& z:p.items) {
         auto t=resolve(z,p,d);
-        if(t.valid() && !z.locked) bind(z,d.get(z.front),t.area,z.anchor);
+        if(t.valid() && !z.locked) bind(z,d.get(z.front,z.extra),t.area,z.anchor);
     }
     p.adapt=enabled;
 }
-Rect magnet(const Profile& p,const Desk& d,bool front,unsigned id,Rect r,int h,double radius) {
-    auto& s=d.get(front);
+Rect magnet(const Profile& p,const Desk& d,bool front,unsigned id,Rect r,int h,double radius,std::string_view extra) {
+    auto& s=d.get(front,extra);
     double bx=radius,by=radius,dx=0,dy=0;
     auto axis=[](double value,double candidate,double& best,double& delta) {
         double v=candidate-value;
@@ -310,7 +311,7 @@ Rect magnet(const Profile& p,const Desk& d,bool front,unsigned id,Rect r,int h,d
     };
     consider(s.work);
     for(auto a:s.holes)consider(a);
-    for(auto& z:p.items)if(z.id!=id && z.front==front)consider(resolve(z,p,d).area);
+    for(auto& z:p.items)if(z.id!=id && z.front==front && z.extra==extra)consider(resolve(z,p,d).area);
     if(!h)return offset(r,{dx,dy});
     if(h&1) r.l+=dx;
     if(h&2) r.t+=dy;
@@ -320,6 +321,7 @@ Rect magnet(const Profile& p,const Desk& d,bool front,unsigned id,Rect r,int h,d
 }
 std::wstring_view problemText(Problem e) {
     switch(e) {
+        case Problem::Disconnected:return L"Tela desconectada. A zona fica guardada.";
         case Problem::Outside:return L"Fora da área de trabalho. Ajuste os limites.";
         case Problem::Hidden:return L"A área cruza o notebook ou outro bloqueio.";
         case Problem::Small:return L"A área ficou pequena. Amplie a zona ou diminua o espaçamento.";

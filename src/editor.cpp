@@ -35,6 +35,19 @@ Preview::Preview(Layout layout):layout_(std::move(layout)) {
 Point Preview::unit() const {
     auto& r=layout_.rear;
     Point q=position;
+    if(auto seam=onExtra()) {
+        auto& extra=seam->guest;
+        auto& host=seam->host;
+        const auto edge=seam->edge;
+        const double ratio=side(edge)?(q.y-extra.t)/extra.height():(q.x-extra.l)/extra.width();
+        const double along=seam->first+ratio*(seam->last-seam->first);
+        q=side(edge)?Point{edge==Edge::Left?host.l:host.r,along}:
+                     Point{along,edge==Edge::Top?host.t:host.b};
+        if(host==layout_.front) {
+            const auto& a=layout_.face;
+            q={a.l+(q.x-host.l)*a.width()/host.width(),a.t+(q.y-host.t)*a.height()/host.height()};
+        }
+    }
     if(onFront()) {
         auto& f=layout_.front; auto& a=layout_.face;
         q={a.l+(position.x-f.l)*a.width()/f.width(),a.t+(position.y-f.t)*a.height()/f.height()};
@@ -192,6 +205,9 @@ void Editor::switchScreen(bool back) {
         if(monitors[i].id!=other) {key=monitors[i].id;break;}
         if(monitors.size()==2) {std::swap(key,other);break;}
     }
+    s.signature=pairKey(s,monitors);
+    std::erase_if(s.docks,[&](const Dock& d){return d.id==s.front || d.id==s.rear;});
+    suggestDocks(s,monitors);
     change(std::move(s));
 }
 void Editor::restore() {

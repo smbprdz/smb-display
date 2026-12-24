@@ -177,6 +177,7 @@ void safetyTests();
 void editorTests();
 void studioTests();
 void snapTests();
+void deskTests();
 #endif
 void zoneTests();
 int main() try {
@@ -187,7 +188,7 @@ int main() try {
 #if defined(_WIN32) && !defined(SMB_GEOMETRY_ONLY)
     // Mirror the application: keep one STA for the full lifetime of WinRT factories.
     winrt::init_apartment(winrt::apartment_type::single_threaded);
-    configTests(); safetyTests(); editorTests(); studioTests(); snapTests();
+    configTests(); safetyTests(); editorTests(); studioTests(); snapTests(); deskTests();
     winrt::uninit_apartment();
 #endif
     std::printf("PASS %d cases / %d assertions\n",cases,assertions);

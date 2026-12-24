@@ -93,6 +93,16 @@ const Screen* findScreen(const Screens& displays,const std::string& id) {
     for (const auto& s:displays) if (id==s.id) return &s;
     return nullptr;
 }
+// WM_DEVICECHANGE is broadcast for unrelated peripherals too. Only suspend
+// for such a broadcast when the actual display inputs to the engine changed.
+bool sameWorkspace(const Screens& saved,const Screens& current) {
+    if(saved.empty() || saved.size()!=current.size() || fingerprint(saved)!=fingerprint(current))return false;
+    for(auto& item:saved) {
+        const auto* screen=findScreen(current,item.id);
+        if(!screen || screen->work!=item.work || screen->area!=item.area)return false;
+    }
+    return true;
+}
 std::string fingerprint(const Screens& screens) {
     std::vector<std::wstring> rows;
     for (auto& s:screens) {

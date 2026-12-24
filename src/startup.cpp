@@ -5,6 +5,7 @@
 #include <winrt/base.h>
 #include <iterator>
 #include <memory>
+#include <limits>
 #include <stdexcept>
 
 namespace smb {
@@ -12,6 +13,7 @@ namespace fs=std::filesystem;
 namespace {
 constexpr auto marker=L"SMB Display | SIMBAproduz";
 constexpr std::wstring_view prefix=L"--iniciar=";
+constexpr std::wstring_view terminalPrefix=L"--iniciar-admin=";
 bool valid(std::string_view s) {
     return s.size()==16 && s.find_first_not_of("0123456789abcdef")==s.npos;
 }
@@ -36,18 +38,42 @@ fs::path startupPath() {
     return fs::path(folder)/L"SMB Display.lnk";
 }
 std::wstring startArgument(const Registration& r) {
-    if(r.mode==StartupMode::Tray && r.signature.empty()) return L"--suspenso";
+    if(r.mode==StartupMode::Tray && r.signature.empty() && !r.promptForAdmin) return L"--suspenso";
     if(r.mode!=StartupMode::Automatic || !valid(r.signature)) return {};
-    return std::wstring(prefix)+std::wstring(r.signature.begin(),r.signature.end());
+    return std::wstring(r.promptForAdmin?terminalPrefix:prefix)+std::wstring(r.signature.begin(),r.signature.end());
 }
-std::optional<std::string> startSignature(std::wstring_view arg) {
-    if(!arg.starts_with(prefix)) return {};
-    auto id=arg.substr(prefix.size());
+std::optional<Registration> startRegistration(std::wstring_view arg) {
+    const bool admin=arg.starts_with(terminalPrefix);
+    if(!admin && !arg.starts_with(prefix))return {};
+    auto id=arg.substr(admin?terminalPrefix.size():prefix.size());
     if(id.size()!=16 || id.find_first_not_of(L"0123456789abcdef")!=id.npos) return {};
     std::string result;
     result.reserve(id.size());
     for(auto ch:id) result.push_back(static_cast<char>(ch));
-    return result;
+    return Registration{StartupMode::Automatic,result,admin};
+}
+std::optional<std::string> startSignature(std::wstring_view arg) {
+    auto r=startRegistration(arg);
+    return r?std::optional<std::string>{r->signature}:std::nullopt;
+}
+bool administrator() noexcept {
+    TOKEN_ELEVATION elevation{};DWORD bytes{};
+    return GetTokenInformation(GetCurrentProcessToken(),TokenElevation,&elevation,sizeof(elevation),&bytes)
+           && elevation.TokenIsElevated!=0;
+}
+std::optional<unsigned long> replacementParent(std::wstring_view arg) noexcept {
+    constexpr std::wstring_view name=L"--substituir=";
+    if(!arg.starts_with(name))return {};
+    arg.remove_prefix(name.size());
+    if(arg.empty() || arg.size()>10 || arg.front()==L'0')return {};
+    unsigned long pid=0;
+    for(auto ch:arg) {
+        if(ch<L'0' || ch>L'9')return {};
+        unsigned digit=unsigned(ch-L'0');
+        if(pid>(std::numeric_limits<unsigned long>::max()-digit)/10)return {};
+        pid=10*pid+digit;
+    }
+    return pid;
 }
 StartupLink::StartupLink(fs::path exe,fs::path link):exe_(std::move(exe)),path_(std::move(link)) {}
 StartupLink userStartup() {return StartupLink(executablePath(),startupPath());}
@@ -64,7 +90,7 @@ Registration StartupLink::inspect(const fs::path& p) const {
        _wcsicmp(target,exe_.c_str()) ||
        link->GetArguments(args,int(std::size(args)))!=S_OK) return foreign;
     if(!wcscmp(args,L"--suspenso")) return {StartupMode::Tray,{}};
-    if(auto token=startSignature(args)) return {StartupMode::Automatic,*token};
+    if(auto r=startRegistration(args))return *r;
     return foreign;
 }
 Registration StartupLink::read() const noexcept {
@@ -76,7 +102,7 @@ bool StartupLink::write(const Registration& desired) const noexcept {
         if(old.mode==StartupMode::Foreign || desired.mode==StartupMode::Foreign) return false;
         if(old==desired) return true;
         if(desired.mode==StartupMode::Off)
-            return desired.signature.empty() && read()==old && DeleteFileW(path_.c_str())!=FALSE;
+            return !desired.promptForAdmin && desired.signature.empty() && read()==old && DeleteFileW(path_.c_str())!=FALSE;
         auto args=startArgument(desired);
         if(args.empty() || !fs::is_regular_file(exe_) || !fs::is_directory(path_.parent_path())) return false;
         auto link=shellLink();
@@ -105,6 +131,6 @@ bool StartupLink::write(const Registration& desired) const noexcept {
 bool Resident::allowed(const Registration& link,const Loaded& saved,const Screens& screens) const {
     return available() && valid(expected) && link.mode==StartupMode::Automatic &&
            link.signature==expected && saved.source==Source::Primary &&
-           saved.value.signature==expected && issue(saved.value,screens)==Issue::Ok;
+           saved.value.signature==expected && knownExtras(saved.value,screens) && issue(saved.value,screens)==Issue::Ok;
 }
 } // namespace smb

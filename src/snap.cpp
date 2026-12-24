@@ -60,12 +60,11 @@ DWORD integrity(HANDLE token) noexcept {
     return count?*GetSidSubAuthority(sid,count-1):0;
 }
 bool terminalProcess(HANDLE proc,const wchar_t* cls) noexcept {
-    if(wcscmp(cls,L"CASCADIA_HOSTING_WINDOW_CLASS"))return false;
     wchar_t path[2048]{};
     DWORD n=DWORD(std::size(path));
     if(!QueryFullProcessImageNameW(proc,0,path,&n))return false;
     auto slash=std::wcsrchr(path,L'\\');
-    return slash && !_wcsicmp(slash+1,L"WindowsTerminal.exe");
+    return slash && terminalIdentity(cls,slash+1);
 }
 bool allowedProcess(WindowRef& ref,const wchar_t* cls) noexcept {
     ScopedHandle proc,target;
@@ -110,6 +109,18 @@ Rect originalSize(HWND w,Rect fallback) noexcept {
 }
 COLORREF native(unsigned rgb) noexcept {return RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255);}
 }
+bool terminalIdentity(std::wstring_view cls,std::wstring_view exe) noexcept {
+    auto name=[&](std::wstring_view expected) {
+        return exe.size()==expected.size() &&
+            CompareStringOrdinal(exe.data(),int(exe.size()),expected.data(),int(expected.size()),TRUE)==CSTR_EQUAL;
+    };
+    if(cls==L"CASCADIA_HOSTING_WINDOW_CLASS")return name(L"WindowsTerminal.exe") || name(L"WindowsTerminalPreview.exe");
+    if(cls==L"ConsoleWindowClass")return name(L"conhost.exe") || name(L"OpenConsole.exe");
+    if(cls==L"mintty")return name(L"mintty.exe");
+    if(cls==L"Alacritty")return name(L"alacritty.exe");
+    if(cls==L"org.wezfurlong.wezterm")return name(L"wezterm-gui.exe");
+    return false;
+}
 bool terminalPeer(bool hostElevated,bool targetElevated,DWORD host,DWORD target,
                   bool sameUser,bool sameSession) noexcept {
     if(!sameUser || !sameSession || !host || !target || host>=SECURITY_MANDATORY_SYSTEM_RID ||
@@ -140,7 +151,7 @@ Rect shrinkGridRequest(Rect desired,Rect actual,Rect area,UINT dpi) noexcept {
 const wchar_t* feedback(Feedback state) {
     switch(state) {
     case Feedback::Invalid:return L"Zona indisponível. Abra Editar mesa e revise os limites.";
-    case Feedback::TerminalAccess:return L"Não foi possível encaixar o Terminal. Use uma janela comum do Terminal no mesmo nível de acesso do SMB Display.";
+    case Feedback::TerminalAccess:return L"Terminal como administrador. Na bandeja, escolha Reabrir como administrador.";
     case Feedback::Restricted:return L"A janela não aceita encaixe ou exige mais permissões.";
     case Feedback::TooSmall:return L"O aplicativo exige uma janela maior. Amplie a zona ou reduza as margens.";
     case Feedback::Rejected:return L"A janela não aceitou os limites da zona. O encaixe foi cancelado.";
@@ -156,6 +167,17 @@ Drop decideDrop(const DragGesture& drag,bool enabled,bool down,bool modifierHeld
     if(!enabled || !drag.eligible || drag.cancelled || down || !moved)return Drop::Ignore;
     if(modifierHeld && target)return Drop::Snap;
     return known?Drop::Restore:Drop::Ignore;
+}
+bool dropModifier(Modifier key,const std::optional<DropSample>& sample,bool live) noexcept {
+    if(!sample)return live;
+    if(sample->cancelled)return false;
+    switch(key) {
+    case Modifier::Shift:return (sample->modifiers&MOD_SHIFT)!=0;
+    case Modifier::Ctrl:return (sample->modifiers&MOD_CONTROL)!=0;
+    case Modifier::Alt:return (sample->modifiers&MOD_ALT)!=0;
+    case Modifier::None:return true;
+    default:return false;
+    }
 }
 bool modifierDown(Modifier key) {
     switch(key) {
@@ -234,6 +256,7 @@ bool put(const WindowRef& ref,Rect target,bool restoreZoom) noexcept {
 Rect restoreNear(Rect original,Point mouse,const Desk& d,Rect current) noexcept {
     const Surface* s=nullptr;
     for(auto& candidate:d.displays)if(candidate.display.has(mouse))s=&candidate;
+    for(auto& pair:d.extras)if(pair.second.display.has(mouse))s=&pair.second;
     if(!s || s->covered(mouse) || !usable(original))return current;
     const double ratio=std::clamp((mouse.x-current.l)/std::max(1.,current.width()),0.,1.);
     Rect best{};double bestArea=0;
@@ -262,7 +285,7 @@ LRESULT CALLBACK HintWindows::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept
     if(msg==WM_PAINT && item) {
         PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);if(!dc)return 0;
         RECT r{};GetClientRect(w,&r);
-        HBRUSH color=CreateSolidBrush(native(item->color));
+        HBRUSH color=CreateSolidBrush(native(item->tooSmall?0xd64b55:item->color));
         FillRect(dc,&r,color);
         HBRUSH rim=static_cast<HBRUSH>(GetStockObject(item->bright?WHITE_BRUSH:BLACK_BRUSH));
         int depth=item->bright?5:2;
@@ -279,7 +302,7 @@ LRESULT CALLBACK HintWindows::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept
         auto previous=SelectObject(dc,font);
         SetTextColor(dc,RGB(255,255,255));SetBkMode(dc,TRANSPARENT);
         InflateRect(&labelBox,-6,0);
-        DrawTextW(dc,item->text.c_str(),int(item->text.size()),&labelBox,
+        DrawTextW(dc,item->tooSmall?L"Janela maior que a zona":item->text.c_str(),-1,&labelBox,
                   DT_NOPREFIX|DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
         SelectObject(dc,previous);DeleteObject(font);EndPaint(w,&ps);return 0;
     }
@@ -287,11 +310,11 @@ LRESULT CALLBACK HintWindows::proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept
 }
 void HintWindows::clear() noexcept {
     for(auto& i:items_) if(i->hwnd)DestroyWindow(i->hwnd);
-    items_.clear();selected_=0;
+    items_.clear();selected_=0;tooSmall_=false;
 }
-void HintWindows::show(const Desk& desk,const Profile& p,unsigned choice,bool visible) {
+void HintWindows::show(const Desk& desk,const Profile& p,unsigned choice,bool visible,bool tooSmall) {
     bool first=items_.empty();
-    if(!first && selected_==choice)return;
+    if(!first && selected_==choice && tooSmall_==tooSmall)return;
     if(first) {
         WNDCLASSW c{};c.hInstance=GetModuleHandleW(nullptr);c.lpfnWndProc=proc;c.lpszClassName=previewClass;
         if(!RegisterClassW(&c) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)
@@ -311,8 +334,8 @@ void HintWindows::show(const Desk& desk,const Profile& p,unsigned choice,bool vi
     }
     for(auto& i:items_) {
         bool selected=i->id==choice;
-        if(!first && i->bright==selected)continue;
-        i->bright=selected;
+        if(!first && i->bright==selected && i->tooSmall==(selected && tooSmall))continue;
+        i->bright=selected;i->tooSmall=selected && tooSmall;
         int opacity=std::clamp(p.opacity,15,90);
         BYTE alpha=BYTE((selected?std::min(95,opacity+18):std::max(12,opacity/2))*255/100);
         if(!SetLayeredWindowAttributes(i->hwnd,0,alpha,LWA_ALPHA)) {clear();throw std::runtime_error("Drop alpha");}
@@ -322,7 +345,7 @@ void HintWindows::show(const Desk& desk,const Profile& p,unsigned choice,bool vi
             InvalidateRect(i->hwnd,nullptr,FALSE);
         }
     }
-    selected_=choice;
+    selected_=choice;tooSmall_=tooSmall;
 }
 
 thread_local Snap* Snap::observer_=nullptr;
@@ -341,6 +364,7 @@ void CALLBACK Snap::observe(HWINEVENTHOOK hook,DWORD what,HWND w,LONG which,LONG
 void Snap::respond(Feedback f) const noexcept {if(owner_)PostMessageW(owner_,noticeMsg,unsigned(f),0);}
 void Snap::hide() noexcept {
     if(owner_)KillTimer(owner_,dragTick);
+    (void)release_.finish(DWORD(GetTickCount64()));
     preview_.clear();drag_.reset();
 }
 void Snap::stop() noexcept {
@@ -370,7 +394,7 @@ void Snap::close() noexcept {
 }
 void Snap::configure(HWND owner,const Settings& cfg,const Screens& screens,const Book& book,const std::filesystem::path& file) {
     stop();
-    if(data_!=file) {slots_.clear();seen_.clear();}
+    if(data_!=file || book_.deskName!=book.deskName) {slots_.clear();seen_.clear();}
     owner_=owner;desk_=workspace(cfg,screens);data_=file;
     excluded_=cfg.prefs.pauseApps;
     book_=book;loaded_=true;
@@ -440,69 +464,116 @@ bool Snap::isExcluded(const WindowRef& key) const {
     return false;
 }
 void Snap::begin(HWND w) {
-    hide();
-    auto ref=compatible(w);
     if(!movingButton())return;
+    // Some hosts report a title-bar child for one end of the system move.
+    // Only a verified terminal root is eligible for this normalization.
+    HWND root=GetAncestor(w,GA_ROOT);
+    const bool child=root && root!=w;
+    if(child)w=root;
+    if(drag_ && drag_->key.window==w && !drag_->released && !drag_->endSeen)return;
+    auto ref=compatible(w);
     if(!ref) {
         wchar_t cls[96]{};
-        if(modifierDown(book_.profile().modifier) && book_.profile().modifier!=Modifier::None &&
-           GetClassNameW(w,cls,int(std::size(cls))) && !wcscmp(cls,L"CASCADIA_HOSTING_WINDOW_CLASS"))
-            respond(Feedback::TerminalAccess);
+        if(GetClassNameW(w,cls,int(std::size(cls))) &&
+           (!wcscmp(cls,L"CASCADIA_HOSTING_WINDOW_CLASS") || !wcscmp(cls,L"ConsoleWindowClass"))) {
+            DWORD pid{};
+            DWORD thread=GetWindowThreadProcessId(w,&pid);
+            WindowRef candidate{w,pid,thread};
+            if(terminalIdentity(cls,processName(candidate))) {
+                hide();
+                drag_.emplace();drag_->key=candidate;
+                if(!SetTimer(owner_,dragTick,16,nullptr))hide();
+                else track();
+            }
+        }
         return;
     }
-    if(isExcluded(*ref))return;
+    if((child && !ref->terminal) || isExcluded(*ref))return;
     auto pt=cursor();auto frame=frameOf(w);
     if(!pt || !frame || hitBorder(w,*pt))return;
-    cleanup();
+    hide();cleanup();
     std::erase_if(pending_,[&](auto& x){return x.slot.key==*ref;});
     drag_=DragGesture{*ref,frame->outer,originalSize(w,frame->outer),*pt,
                       IsZoomed(w)!=FALSE,false,false,true,false,0};
+    release_.listen();
     if(!SetTimer(owner_,dragTick,16,nullptr)){hide();return;}
     track();
 }
 void Snap::track() {
     if(!running() || !drag_ || !drag_->key.current()){hide();return;}
-    if(held(VK_ESCAPE)){drag_->cancelled=true;preview_.clear();return;}
-    if(!movingButton()) {
-        // The accessibility end event is queued separately. Allow it to win.
-        if(!drag_->released)drag_->released=GetTickCount64();
-        else if(GetTickCount64()-drag_->released>600)hide();
+    if(held(VK_ESCAPE)){hide();return;}
+    auto& p=book_.profile();
+    if(!drag_->eligible) {
+        if(!movingButton()){hide();return;}
+        if(modifierDown(p.modifier)) {respond(Feedback::TerminalAccess);hide();}
         return;
     }
-    if(drag_->cancelled)return;
+    if(!movingButton()) {
+        // The button and accessibility end can be delivered in either order.
+        // Recover a missing END only for a confirmed move after the OS loop.
+        auto now=GetTickCount64();
+        if(!drag_->released)drag_->released=now;
+        if(drag_->endSeen){end(drag_->key.window);return;}
+        if(now-drag_->released>600){hide();return;}
+        if(now-drag_->released>=90 && drag_->seenMove && !release_.watching()) {
+            GUITHREADINFO info{};info.cbSize=sizeof(info);
+            if(GetGUIThreadInfo(drag_->key.thread,&info) && !(info.flags&GUI_INMOVESIZE))
+                end(drag_->key.window);
+        }
+        return;
+    }
+    if(drag_->endSeen) {
+        if(GetTickCount64()-drag_->released>250)hide();
+        return;
+    }
+    if(drag_->released){hide();return;}
     auto pos=cursor();
     if(!pos) {hide();return;}
     if(std::abs(pos->x-drag_->cursor.x)>2 || std::abs(pos->y-drag_->cursor.y)>2)drag_->seenMove=true;
-    auto& p=book_.profile();
     if(!modifierDown(p.modifier)) {preview_.clear();return;}
     auto choice=at(p,desk_,*pos);
-    preview_.show(desk_,p,choice?choice->id:0);
+    if(choice && choice->id!=drag_->inspected) {
+        auto current=frameOf(drag_->key.window);
+        auto target=resolve(*choice,p,desk_);
+        drag_->inspected=choice->id;
+        drag_->tooSmall=current && !fits(drag_->key.window,shellFrame(target.frame,current->border));
+    }
+    preview_.show(desk_,p,choice?choice->id:0,true,choice && drag_->tooSmall);
     drag_->shown=true;
 }
 void Snap::end(HWND w) {
-    if(!drag_ || drag_->key.window!=w)return;
+    if(!drag_)return;
+    if(drag_->key.window!=w) {
+        if(!drag_->key.terminal || GetAncestor(w,GA_ROOT)!=drag_->key.window)return;
+        w=drag_->key.window;
+    }
+    if(!drag_->eligible || !running() || !drag_->key.current() || held(VK_ESCAPE)){hide();return;}
+    if(movingButton()) {
+        if(!drag_->endSeen)drag_->released=GetTickCount64();
+        drag_->endSeen=true;return;
+    }
     auto drag=*drag_;
+    auto sample=release_.finish(DWORD(GetTickCount64()));
+    const auto& p=book_.profile();
+    const bool modified=dropModifier(p.modifier,sample,modifierDown(p.modifier));
+    auto pt=sample?std::optional<Point>{sample->point}:cursor();
     hide();
-    if(!running() || !drag.key.current() || held(VK_ESCAPE))return;
-    auto pt=cursor();auto frame=frameOf(w);
-    if(!pt || !frame || IsIconic(w))return;
+    if(!pt || (sample && sample->cancelled) || !running() || !drag.key.current())return;
+    auto frame=frameOf(w);
+    if(!frame || IsIconic(w))return;
     bool moved=drag.seenMove || !withinTolerance(frame->outer.l,drag.atStart.l,3) ||
                !withinTolerance(frame->outer.t,drag.atStart.t,3);
-    // Ignore pure resizes. A per-monitor DPI transition or restored title bar
-    // can legitimately change both dimensions during a move.
+    // A DPI transition or a restored title bar can change the size during a move.
     if(!drag.fromZoom && !sameSize(frame->outer,drag.atStart) && !IsZoomed(w)) {
         bool xStable=withinTolerance(frame->outer.l,drag.atStart.l) || withinTolerance(frame->outer.r,drag.atStart.r);
         bool yStable=withinTolerance(frame->outer.t,drag.atStart.t) || withinTolerance(frame->outer.b,drag.atStart.b);
         if(xStable && yStable && !samePosition(frame->outer,drag.atStart))return;
     }
     if(!drag.fromZoom && samePosition(frame->outer,drag.atStart) && drag.seenMove)return;
-    auto& p=book_.profile();
     auto zone=at(p,desk_,*pt);
-    auto action=decideDrop(drag,running(),movingButton(),modifierDown(p.modifier),
-                           find(drag.key)!=nullptr,zone!=nullptr,moved);
-    if(action==Drop::Snap && zone) {
-        if(!moveTo(drag.key,zone->id,true,&drag))return;
-    } else if(action==Drop::Restore) {
+    auto action=decideDrop(drag,running(),movingButton(),modified,find(drag.key)!=nullptr,zone!=nullptr,moved);
+    if(action==Drop::Snap && zone)moveTo(drag.key,zone->id,true,&drag);
+    else if(action==Drop::Restore) {
         if(p.restore && !IsZoomed(w))restore(drag.key,*pt);
         else restored(drag.key);
     }
@@ -548,6 +619,7 @@ bool Snap::restore(const WindowRef& ref,std::optional<Point> mouse) {
     else {
         bool placed=false;
         for(auto& s:desk_.displays) if(s.clear(wanted))placed=true;
+        for(auto& pair:desk_.extras)if(pair.second.clear(wanted))placed=true;
         if(!placed)wanted=restoreNear(wanted,frame->visible.centre(),desk_,frame->outer);
     }
     if(!usable(wanted) || samePosition(wanted,frame->outer)) {restored(ref);return true;}
@@ -556,6 +628,7 @@ bool Snap::restore(const WindowRef& ref,std::optional<Point> mouse) {
 }
 void Snap::postApply(const PendingMove& op) {
     if(op.restoring){restored(op.slot.key);return;}
+    if(op.manual && op.slot.key.terminal)++terminalSnaps_;
     if(auto prior=find(op.slot.key))*prior=op.slot;
     else {
         if(slots_.size()>=128)slots_.erase(slots_.begin());
@@ -588,12 +661,12 @@ void Snap::verify() {
         Rect request=op.desired;
         if(!op.restoring) {
             auto z=lookup(book_.profile(),op.slot.zone);
-            clear=z && desk_.get(z->front).clear(r);
+            clear=z && desk_.get(z->front,z->extra).clear(r);
             if(z && ref.terminal) {
                 auto bounds=resolve(*z,book_.profile(),desk_);
                 if(!bounds.valid())continue;
                 auto dpi=GetDpiForWindow(ref.window);
-                gridFit=acceptsGrid(r,op.desired,bounds.area,desk_.get(z->front),dpi);
+                gridFit=acceptsGrid(r,op.desired,bounds.area,desk_.get(z->front,z->extra),dpi);
                 clear=clear && bounds.area.includes(r);
                 request=shrinkGridRequest(op.desired,r,bounds.area,dpi);
             }

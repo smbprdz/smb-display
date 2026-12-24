@@ -20,6 +20,7 @@ public:
     bool blocked=false;
     explicit Preview(Layout layout);
     bool onFront() const {return layout_.front.has(position);}
+    const Seam* onExtra() const {return layout_.guestAt(position);}
     Point unit() const;
     void start(Point point);
     void drag(Point point);

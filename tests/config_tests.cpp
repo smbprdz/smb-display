@@ -18,6 +18,16 @@ void topologyChanges() {
     auto screens=pair();auto config=defaults(screens);
     CHECK(issue(config,screens)==Issue::Ok);
     std::reverse(screens.begin(),screens.end());
+    CHECK(sameWorkspace(pair(),screens));
+    auto shifted=screens;shifted.front().work.b-=40;
+    CHECK(!sameWorkspace(screens,shifted));
+    shifted=screens;shifted.front().device=L"renamed";
+    CHECK(sameWorkspace(screens,shifted));
+    shifted=screens;shifted.front().dpi+=24;
+    CHECK(!sameWorkspace(screens,shifted));
+    shifted=screens;shifted.pop_back();
+    CHECK(!sameWorkspace(screens,shifted));
+    CHECK(!sameWorkspace({},{}));
     CHECK(matches(config,screens));
     screens[0].device=L"new ordinal";
     CHECK(matches(config,screens));
@@ -34,7 +44,14 @@ void topologyChanges() {
     screens=pair();
     Screen c;c.id="1122334455667788";c.area=c.work={1760,0,3600,1440};
     screens.push_back(c);
-    CHECK(!matches(config,screens));
+    CHECK(matches(config,screens));
+    CHECK(!knownExtras(config,screens));
+    CHECK(suggestDocks(config,screens));
+    CHECK(knownExtras(config,screens));
+    CHECK(issue(config,screens)==Issue::Ok);
+    CHECK(decode(encode(config))==config);
+    CHECK(matches(config,pair()));
+    CHECK(compile(config,pair()).seams.empty());
     CHECK(issue(defaults(screens),screens)==Issue::Ok);
 }
 void legacyNotebook() {
@@ -131,6 +148,21 @@ void safeAutostart() {
     CHECK(!run.allowed(target,current,displays));
     auto argument=startArgument(target);
     CHECK(startSignature(argument)==s.signature);
+    CHECK(startRegistration(argument)==target && !target.promptForAdmin);
+    auto admin=target;admin.promptForAdmin=true;
+    CHECK(startArgument(admin)==L"--iniciar-admin="+std::wstring(s.signature.begin(),s.signature.end()));
+    CHECK(startRegistration(startArgument(admin))==admin);
+    CHECK(!run.allowed(admin,current,displays)); // A paused session stays paused.
+    CHECK(Resident{s.signature}.allowed(admin,current,displays));
+    CHECK(!startRegistration(L"--iniciar-admin=0123456789abcdef --extra"));
+    CHECK(!startRegistration(L"--iniciar-admin=0123"));
+    CHECK(!startRegistration(L"--iniciar-admin=FFFFFFFFFFFFFFFF"));
+    CHECK(startArgument({StartupMode::Tray,{},true}).empty());
+    CHECK(replacementParent(L"--substituir=1")==1);
+    CHECK(replacementParent(L"--substituir=4294967295")==4294967295ul);
+    for(auto invalid:{L"--substituir=",L"--substituir=0",L"--substituir=-1",L"--substituir=2 texto",
+                      L"--substituir=0001",L"--substituir=4294967296",L"--substituir=99999999999999"})
+        CHECK(!replacementParent(invalid));
     for(auto invalid:{L"--iniciar",L"--iniciar=",L"--iniciar=0123456789abcdefx",
                       L"--iniciar=0123456789abcdeç",L"--iniciar=0123456789abcdE0",
                       L"--iniciar=0123456789abcdef --suspenso",L"--medir",L"--suspenso"})
@@ -145,6 +177,10 @@ void isolatedShortcut() {
     Registration tray{StartupMode::Tray,{}};
     CHECK(link.write(autostart));
     CHECK(link.read()==autostart && link.write(autostart));
+    auto admin=autostart;admin.promptForAdmin=true;
+    CHECK(link.write(admin) && link.read()==admin);
+    CHECK(link.write(admin) && link.read()==admin);
+    CHECK(link.write(autostart) && !link.read().promptForAdmin);
     StartupLink foreign(folder.root/L"outro.exe",target);
     CHECK(foreign.read().mode==StartupMode::Foreign);
     CHECK(!foreign.write({}) && !foreign.write(tray) && link.read()==autostart);

@@ -10,6 +10,7 @@ std::wstring issueText(Issue issue) {
     case Issue::Containment: return L"Confira os limites do notebook.";
     case Issue::Portal: return L"Deixe espaço ao lado do notebook para as passagens ativas.";
     case Issue::Block: return L"Um bloqueio cobre uma saída. Mova-o ou feche a passagem.";
+    case Issue::Docking: return L"Passagem ocupada ou bloqueada. Escolha outra borda ou faixa.";
     case Issue::Parameters: return L"Escolha dois atalhos diferentes e valores válidos.";
     default: return L"";
     }

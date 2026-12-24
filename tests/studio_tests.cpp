@@ -95,6 +95,7 @@ void studioNative() {
     CHECK(IsWindow(panel) && !IsWindowVisible(panel));
     InvalidateRect(panel,nullptr,FALSE);SendMessageW(panel,WM_PAINT,0,0);
     CHECK(!GetPropW(panel,L"SMBDisplay.Unsaved"));
+    CHECK(!editor->consume(Action::ApplyAndStart));
     auto mouse=[&](int x,int y,int dx,int dy) {
         SendMessageW(panel,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
         SendMessageW(panel,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x+dx,y+dy));
@@ -120,6 +121,23 @@ void studioNative() {
     SendMessageW(panel,WM_KEYDOWN,VK_RETURN,0);
     MSG msg{};CHECK(PeekMessageW(&msg,owner,wmFinishZones,wmFinishZones,PM_REMOVE));
     CHECK(msg.wParam==WPARAM(Action::Apply));
+    CHECK(!editor->consume(Action::ApplyAndStart));
+    CHECK(editor->consume(Action::Apply) && !editor->consume(Action::Apply));
+    editor->notice(true,s.prefs.keys,false);
+    SendMessageW(panel,WM_PAINT,0,0);
+    mouse(990,700,0,0);
+    CHECK(PeekMessageW(&msg,owner,wmFinishZones,wmFinishZones,PM_REMOVE));
+    CHECK(msg.wParam==WPARAM(Action::ApplyAndStart) && editor->consume(Action::ApplyAndStart));
+    editor->notice(true,s.prefs.keys,false);
+    SendMessageW(panel,WM_PAINT,0,0);
+    mouse(682,700,0,0);
+    CHECK(PeekMessageW(&msg,owner,wmFinishZones,wmFinishZones,PM_REMOVE));
+    CHECK(msg.wParam==WPARAM(Action::Apply) && editor->consume(Action::Apply));
+    editor->notice(true,s.prefs.keys,true);
+    SendMessageW(panel,WM_PAINT,0,0);
+    mouse(990,700,0,0);
+    CHECK(PeekMessageW(&msg,owner,wmFinishZones,wmFinishZones,PM_REMOVE));
+    CHECK(msg.wParam==WPARAM(Action::Apply) && editor->consume(Action::Apply));
     editor.reset();CHECK(!IsWindow(panel));
     auto cancelled=std::make_shared<Studio>(owner,s,screens,start);
     cancelled->open(false);panel=cancelled->panel();

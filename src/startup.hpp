@@ -8,12 +8,16 @@ enum class StartupMode { Off, Tray, Automatic, Foreign };
 struct Registration {
     StartupMode mode=StartupMode::Off;
     std::string signature;
+    bool promptForAdmin=false;
     bool operator==(const Registration&) const=default;
 };
 std::filesystem::path executablePath();
 std::filesystem::path startupPath();
 std::wstring startArgument(const Registration&);
 std::optional<std::string> startSignature(std::wstring_view);
+std::optional<Registration> startRegistration(std::wstring_view);
+bool administrator() noexcept;
+std::optional<unsigned long> replacementParent(std::wstring_view) noexcept;
 class StartupLink {
     std::filesystem::path exe_, path_;
     Registration inspect(const std::filesystem::path&) const;

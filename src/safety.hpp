@@ -28,7 +28,10 @@ class Safety {
     // A ping proves the current emergency loop is responsive. Only App can
     // issue a one-generation permit after matching the user's startup link.
     bool prepareResident(unsigned ticket) noexcept;
-    unsigned autoTicket_=0;
+    // One-shot permission only after an explicit command or an approved login.
+    bool prepareUser(unsigned ticket,bool trial) noexcept;
+    unsigned autoTicket_=0,userTicket_=0;
+    bool userTrial_=false,checked_=false;
     std::atomic<bool> userHold_{};
     Latch gate_;
     HWND owner_{};
@@ -50,6 +53,7 @@ public:
     bool userHold() const noexcept {return userHold_.load();}
     bool ping(unsigned ticket) noexcept;
     bool ready() const noexcept {return available_.load();}
+    bool responsive() const noexcept {return checked_ && ready() && editorKey();}
     bool verified() const noexcept {return verified_.load() && ready();}
     bool editorKey() const noexcept {return editing_.load();}
     bool active() const noexcept {return gate_.active();}

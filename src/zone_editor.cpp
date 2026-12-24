@@ -25,7 +25,7 @@ Rect constrain(Rect r,Rect work,int h) {
 bool Draft::contains(unsigned key) const {return std::find(selection.begin(),selection.end(),key)!=selection.end();}
 std::vector<unsigned> Draft::shown() const {
     std::vector<unsigned> list;
-    for(auto& z:profile().items)if(z.front==front)list.push_back(z.id);
+    for(auto& z:profile().items)if(z.front==front && z.extra==surfaceId)list.push_back(z.id);
     return list;
 }
 Action Draft::button(Point p) const {
@@ -37,7 +37,7 @@ void Draft::commit(SelectionState old) {
     if(book==old.book && setup==old.setup)return;
     if(past_.size()>=48)past_.erase(past_.begin());
     past_.push_back(std::move(old));future_.clear();
-    std::erase_if(selection,[&](auto key){auto z=lookup(profile(),key);return !z || z->front!=front;});
+    std::erase_if(selection,[&](auto key){auto z=lookup(profile(),key);return !z || z->front!=front || z->extra!=surfaceId;});
 }
 void Draft::replace(SelectionState state) {
     cancelGesture();cancelPreview();
@@ -67,7 +67,7 @@ void Draft::pick(unsigned key,bool extend) {
     if(!extend)selection.clear();
     if(!key)return;
     if(extend && contains(key))std::erase(selection,key);
-    else if(auto z=lookup(profile(),key);z && z->front==front) selection.insert(selection.begin(),key);
+    else if(auto z=lookup(profile(),key);z && z->front==front && z->extra==surfaceId) selection.insert(selection.begin(),key);
 }
 void Draft::cycle(int dir) {
     auto visible=shown();
@@ -83,7 +83,7 @@ void Draft::jump(unsigned i) {
 void Draft::choose(Preset layout) {
     auto old=static_cast<const SelectionState&>(*this);
     cancelGesture();
-    preset(profile(),desk,front,layout);
+    preset(profile(),desk,front,layout,surfaceId);
     selection.clear();cycle(1);
     commit(std::move(old));
     if(shown().empty() && layout!=Preset::Empty) hint=L"Sem espaço livre. Desenhe uma zona menor.";
@@ -122,7 +122,10 @@ void Draft::action(Action a,bool fast) {
         unsigned i=unsigned(a)-unsigned(Action::QuickZone);
         if(i<profile().items.size()) {
             auto& z=profile().items[i];
-            bool extend=front==z.front && fast;
+            if(!z.extra.empty() && !findScreen(screens_,z.extra)){hint=problemText(Problem::Disconnected);return;}
+            bool extend=front==z.front && surfaceId==z.extra && fast;
+            surfaceId=z.extra;
+            if(!surfaceId.empty())extraId=surfaceId;
             front=z.front;pick(z.id,extend);
         }
         return;
@@ -138,7 +141,14 @@ void Draft::action(Action a,bool fast) {
     switch(a) {
     case Action::Undo:undo();return;
     case Action::Redo:redo();return;
+    case Action::ExtraZones:
+        if(auto extra=extraScreen()) {
+            surfaceId=extra->id;front=true;layer=-1;selection.clear();tab=0;cycle(1);
+            if(!selected())hint=L"Desenhe uma zona ou escolha um modelo para esta tela.";
+        }
+        return;
     case Action::Rear:case Action::Front:
+        surfaceId.clear();
         front=a==Action::Front;selection.clear();
         if(front)cycle(1);else selectPhysical(Notebook);
         tab=0;return;
@@ -148,6 +158,14 @@ void Draft::action(Action a,bool fast) {
         drawing=true;tab=0;return;
     case Action::Next:case Action::Previous:cycle(a==Action::Next?1:-1);return;
     case Action::Focus:full=!full;return;
+    case Action::PhotoPrint:setup.prefs.capture.print=!setup.prefs.capture.print;break;
+    case Action::DockLeft:case Action::DockRight:case Action::DockTop:case Action::DockBottom:case Action::NativeDock: {
+        auto dock=currentDock();
+        dock.edge=Edge(int(a)-int(Action::DockLeft));
+        if(dock.edge==Edge::None)dock.band=Band::All;
+        setDock(dock);return;
+    }
+    case Action::TabDocks:case Action::TabDesks:case Action::TabPhotos:
     case Action::TabZone:case Action::TabCursor:case Action::TabLayout:case Action::TabProfiles:case Action::TabOptions:
         tab=int(a)-int(Action::TabZone);return;
     case Action::SelectAll:selection=shown();layer=-1;tab=0;return;
@@ -157,7 +175,7 @@ void Draft::action(Action a,bool fast) {
             bool lock=!z->locked;
             for(auto key:selection)if(auto item=lookup(p,key)) {
                 auto target=resolve(*item,p,desk);
-                if(target.valid())bind(*item,desk.get(item->front),target.area,item->anchor);
+                if(target.valid())bind(*item,desk.get(item->front,item->extra),target.area,item->anchor);
                 item->locked=lock;
             }
         }
@@ -268,12 +286,12 @@ void Draft::track(Point pos,bool free) {
         if(h&South)r.b+=delta.y;
     }
     r=pixels(r);
-    if(!free && profile().magnets)r=magnet(profile(),desk,front,moving.zone,r,h==Draw?15:h,14.);
+    if(!free && profile().magnets)r=magnet(profile(),desk,front,moving.zone,r,h==Draw?15:h,14.,surfaceId);
     if(h!=Draw)r=constrain(r,w.work,h);
     moving.candidate=r;
     if(!usable(r))moving.problem=Problem::Small;
     else {
-        Zone temp;temp.front=front;
+        Zone temp;temp.front=front;temp.extra=surfaceId;
         bind(temp,w,r,Anchor::Relative);
         moving.problem=resolve(temp,profile(),desk).problem;
     }
@@ -298,7 +316,7 @@ void Draft::finish(bool accept) {
     auto old=static_cast<const SelectionState&>(*this);
     auto& s=surface();auto r=item.candidate;
     if(item.handle==Draw) {
-        unsigned key=add(profile(),desk,front,r,preferred(s,r));
+        unsigned key=add(profile(),desk,front,r,preferred(s,r),{},0,surfaceId);
         if(!key){setProblem(Problem::Small);return;}
         pick(key);
     } else if(auto* z=lookup(profile(),item.zone);z && !z->locked) {

@@ -47,15 +47,28 @@ struct Calibration {
     bool operator==(const Calibration&) const = default;
 };
 
+// A virtual seam joins a visible interval on the host to the opposite
+// edge of an extra monitor. Coordinates are physical desktop pixels.
+struct Seam {
+    Rect host, guest;
+    Edge edge=Edge::None;
+    double first{},last{};
+    bool operator==(const Seam&) const = default;
+};
+constexpr Edge opposite(Edge e) {
+    return e==Edge::None?e:Edge(index(e)^1u);
+}
 struct Layout {
     Rect rear, front, face, frame, base;
     bool baseOn{};
     std::vector<Rect> extra;
     Tuning tuning;
+    std::vector<Seam> seams;
+    const Seam* guestAt(Point p) const noexcept;
     bool hidden(Point p) const;
     bool visible(Point p) const;
 };
-enum class Issue { Ok, Screen, Rectangle, Containment, Portal, Block, Parameters };
+enum class Issue { Ok, Screen, Rectangle, Containment, Portal, Block, Parameters, Docking };
 Issue validate(Rect rear, Rect front, const Calibration& c, const Tuning& t);
 Rect project(Rect host, Rect normalized);
 Rect normalize(Rect host, Rect absolute);

@@ -61,7 +61,7 @@ void canvas(Paint& paint,Draft& ui,Rect map,bool overlay) {
         for(size_t i=0;i<profile.items.size();++i) {
             auto& z=profile.items[i];
             bool picked=ui.contains(z.id) && !ui.preview && !ui.isDrawing();
-            if(z.front!=ui.front || picked!=(pass==1))continue;
+            if(z.front!=ui.front || z.extra!=ui.surfaceId || picked!=(pass==1))continue;
             auto t=resolve(z,profile,ui.desk);
             if(ui.drag && ui.drag->moved && ui.drag->zone==z.id) {
                 t.area=ui.drag->candidate;t.frame=t.area;t.problem=ui.drag->problem;
@@ -152,6 +152,36 @@ void canvas(Paint& paint,Draft& ui,Rect map,bool overlay) {
             paint.text(dimensions(ui.drag->candidate),inset(r,6),overlay?22:14,white,true,centre);
         }
     }
+    if(!ui.setup.docks.empty() && ui.validity()==Issue::Ok) {
+        const auto geometry=compile(ui.setup,ui.monitors());
+        for(const auto& seam:geometry.seams) {
+            if(seam.host!=surface.display)continue;
+            auto edge=seam.edge;
+            auto position=[&](double v) {
+                auto host=seam.host;
+                if(side(edge))return Point{edge==Edge::Left?map.l+4:map.r-4,
+                                            map.t+(v-host.t)*map.height()/host.height()};
+                return Point{map.l+(v-host.l)*map.width()/host.width(),
+                             edge==Edge::Top?map.t+4:map.b-4};
+            };
+            auto a=position(seam.first),b=position(seam.last),middle=(a+b)*.5;
+            paint.stroke(a,b,green,overlay?5.f:3.f,215);
+            auto shift=(edge==Edge::Left || edge==Edge::Top)?1.:-1.;
+            auto button=middle+(side(edge)?Point{shift*13,0}:Point{0,shift*13});
+            for(double fraction:{.5,.4,.7,.33,.81}) {
+                auto pos=a+(b-a)*fraction+(side(edge)?Point{shift*13,0}:Point{0,shift*13});
+                bool clash=false;
+                for(auto& item:profile.items)if(item.front==ui.front && item.extra==ui.surfaceId) {
+                    auto t=resolve(item,profile,ui.desk);if(!t.valid())continue;
+                    auto r=child(t.frame);
+                    if(box(r.l-4,r.t-4,overlay?75:42,overlay?75:42).has(pos)){clash=true;break;}
+                }
+                if(!clash){button=pos;break;}
+            }
+            paint.dot(button,overlay?16:10,0x143930);
+            paint.arrow(button,side(edge),green,overlay?10:6);
+        }
+    }
     if(ui.preview) {
         auto unit=ui.preview->unit();
         Point spot{map.l+unit.x*map.width(),map.t+unit.y*map.height()};
@@ -201,8 +231,9 @@ void cursorTab(Bar& b) {
     b.value(456,L"Anti-retorno",num(v.hysteresis,1)+L" px",A::LockLess,A::LockMore);
     b.toggle(505,L"Raw Input nas bordas",A::Raw,d.setup.prefs.rawEdges);
     p.stroke({748,554},{1072,554},line);
-    p.text(L"Use Simular para percorrer o desenho",box(748,573,326,23),14,mid);
-    p.text(L"com um ponto virtual.",box(748,596,326,23),14,mid);
+    b.button(box(748,571,325,35),L"Experimentar o cursor por 15 s",A::Trial,
+             d.canStart() && d.validity()==Issue::Ok && !d.preview && !d.isDrawing());
+    p.text(L"O editor volta sozinho no fim do teste.",box(748,610,325,22),13,mid);
 }
 void optionsTab(Bar& b) {
     auto& p=b.p;auto& d=b.d;auto& opt=d.setup.prefs;
@@ -284,6 +315,99 @@ void layoutTab(Bar& bar) {
     p.text(L"Ajustes próprios do perfil selecionado.",box(748,616,334,25),12.5,mid);
 }
 
+void desksTab(Bar& bar) {
+    auto& p=bar.p;auto& d=bar.d;auto& book=d.book;
+    p.text(L"Minhas mesas",box(748,151,245,32),18,white,true);
+    p.text(num(double(book.others.size()+1))+L" / 16",box(992,153,78,29),13,mid,true,farEnd);
+    bar.button(box(748,192,324,37),book.deskName+L"    ▾",A::DeskMenu,true,true);
+    p.text(L"Ao salvar, esta será a mesa padrão.",box(749,236,325,22),13.5,mid);
+    bar.button(box(748,270,324,37),L"+ Criar versão desta mesa",A::DeskCopy,book.others.size()+1<maxDesks);
+    bar.button(box(748,315,158,34),L"Renomear",A::DeskRename);
+    bar.button(box(914,315,158,34),L"Excluir",A::DeskDelete,!book.others.empty());
+    p.stroke({748,368},{1072,368},line);
+    p.text(L"O que fica salvo",box(748,377,328,32),16,white,true);
+    p.text(L"Posição do notebook e passagens do mouse.",box(748,411,336,23),13.5,mid);
+    p.text(L"Perfis, zonas de Shift e telas extras.",box(748,435,329,23),13.5,mid);
+    p.text(L"Os atalhos de captura valem para todas.",box(748,459,329,23),13.5,mid);
+    p.stroke({748,501},{1072,501},line);
+    bar.button(box(748,524,324,37),L"Voltar à versão anterior",A::UndoApplied,d.hasUndoApplied);
+    p.text(L"Reconhecer cria outra mesa usando as janelas",box(748,578,332,23),13.5,mid);
+    p.text(L"visíveis. A original fica na lista acima.",box(748,601,330,23),13.5,mid);
+}
+void docksTab(Bar& bar) {
+    auto& p=bar.p;auto& d=bar.d;auto screen=d.extraScreen();
+    p.text(L"Telas extras",box(748,152,324,31),18,white,true);
+    if(!screen) {
+        p.monitor(box(879,259,60,54),sky,2.f);
+        p.text(L"Nenhuma tela extra conectada",box(748,337,325,27),16,white,true,centre);
+        p.text(L"Conecte uma tela no modo Estender.",box(748,376,325,24),14,mid,false,centre);
+        p.text(L"Se ela já foi usada, a passagem fica salva.",box(748,400,325,24),14,mid,false,centre);
+        bar.button(box(748,571,325,35),L"Voltar ao mapa",A::Rear);return;
+    }
+    auto link=d.currentDock();auto edge=link.edge;
+    auto rear=findScreen(d.monitors(),d.setup.rear);
+    W host=link.front?L"Notebook":rear?rear->name:L"Tela de trás";
+    bar.button(box(748,191,324,37),screen->name+L"    ·    "+dimensions(screen->area)+L"   ▾",A::PickExtra);
+    bar.choice(236,L"Encaixar em",host+L"   ▾",A::PickHost);
+    p.text(L"Escolha a borda de ida e volta",box(748,280,325,25),14,white,true);
+    auto pick=[&](int x,int y,int w,Text text,Edge which) {
+        bar.button(box(x,y,w,34),text,A(int(A::DockLeft)+int(which)),true,edge==which,false,13);
+    };
+    pick(854,315,112,L"Topo",Edge::Top);
+    pick(748,371,95,L"Esquerda",Edge::Left);
+    pick(977,371,95,L"Direita",Edge::Right);
+    pick(854,428,112,L"Base",Edge::Bottom);
+    auto centreBox=box(854,359,112,59);
+    p.round(centreBox,6,0x172731,sky,1.3f);
+    p.text(host.size()>11?L"Tela de trás":host,inset(centreBox,9),13,white,true,centre);
+    if(edge!=Edge::None) {
+        const Point dots[]={{853,388},{967,388},{910,358},{910,419}};
+        auto pt=dots[index(edge)];p.dot(pt,10,0x143930);p.arrow(pt,side(edge),green,6.);
+        const bool vertical=side(edge);
+        Text bands[]={L"Borda inteira",vertical?L"Metade de cima":L"Metade esquerda",
+                      L"Faixa central",vertical?L"Metade de baixo":L"Metade direita"};
+        bar.choice(474,L"Usar",W(bands[unsigned(link.band)])+L"   ▾",A::PickBand);
+    } else p.text(L"Usando a disposição do Windows.",box(749,474,323,35),14,mid);
+    bar.button(box(748,524,324,34),L"Seguir o Windows",A::NativeDock,true,edge==Edge::None);
+    p.text(edge==Edge::None?L"O Windows controla a passagem para esta tela.":
+           link.front?L"Esta faixa substitui a saída do notebook.":L"A volta usa a borda oposta da tela extra.",
+           box(748,565,332,22),13,mid);
+    bar.button(box(748,596,324,34),L"Editar zonas desta tela",A::ExtraZones);
+}
+void photosTab(Bar& bar) {
+    auto& p=bar.p;auto& d=bar.d;auto photo=d.setup.prefs.capture;
+    p.text(L"Capturas",box(748,152,325,31),18,white,true);
+    bar.toggle(194,L"Usar Print Screen",A::PhotoPrint,photo.print);
+    auto row=[&](int y,Text label,Text key,bool enabled) {
+        p.text(label,box(748,y,100,29),14,mid);
+        p.text(key,box(849,y,223,29),14,enabled?white:dim,true,farEnd);
+    };
+    row(236,L"Retângulo",L"Print Screen",photo.print);
+    row(269,L"Janela",L"Shift + Print Screen",photo.print);
+    p.stroke({748,314},{1072,314},line);
+    p.text(L"Macro do mouse",box(748,325,324,31),17,white,true);
+    bar.button(box(748,364,324,35),photoLabel(photo.macro)+L"    ▾",A::PhotoMacro);
+    if(photo.macro!=MacroKey::Off) {
+        row(409,L"Retângulo",photoLabel(photo.macro),true);
+        row(442,L"Janela",photoLabel(photo.macro,true),true);
+        if(photo.macro==MacroKey::Numpad0) {
+            p.text(L"Com Num Lock ligado, Num 0 vira captura.",box(748,483,330,22),13.5,warning);
+            p.text(L"Vale para o mouse e o teclado numérico.",box(748,505,330,22),13.5,mid);
+        } else {
+            p.text(L"Grave o atalho no programa do mouse.",box(748,483,330,22),13.5,mid);
+            p.text(L"Segure Shift para mudar para janela.",box(748,505,330,22),13.5,mid);
+        }
+    }
+    p.stroke({748,545},{1072,545},line);
+    if(d.photoMask) {
+        W key=d.photoMask&1?L"Print Screen":d.photoMask&2?L"Shift + Print Screen":
+              photoLabel(photo.macro,(d.photoMask&4)==0);
+        p.text(L"Ocupado na última ativação   ·   "+key,box(748,555,334,22),13,warning,true);
+    } else p.text(!photo.print && photo.macro==MacroKey::Off?L"Atalhos de captura desligados.":
+                   L"Os atalhos funcionam com a mesa ativa.",box(748,555,334,22),13.5,green,true);
+    p.text(L"Arraste ou clique para copiar. Esc cancela.",box(748,580,330,22),13.5,mid);
+    p.text(L"Cole com Ctrl + V. Nenhum arquivo é salvo.",box(748,602,335,22),13.5,mid);
+}
 void profilesTab(Bar& bar) {
     auto& p=bar.p;auto& b=bar.d.book;
     p.text(L"Perfis desta mesa",box(748,153,320,30),17,white,true);
@@ -313,42 +437,65 @@ void paintStudio(Gdiplus::Graphics& g,Draft& d,double scale) {
     p.fill(box(0,0,panelWidth,64),panel);p.stroke({0,64},{1120,64},line);
     mark(p,box(24,14,36,36));p.text(L"SMB Display",box(72,0,132,64),21,white,true);
     p.stroke({218,18},{218,46},line);
-    p.text(L"Perfil",box(240,0,50,64),14,mid,true);
-    b.button(box(294,14,228,36),d.profile().name+L"   ▾",A::Profile);
+    auto selector=[&](int x,int width,Text title,Text label,A a,bool active) {
+        auto r=box(x,8,width,48);d.controls.push_back({r,a});
+        if(d.hovered==a || active)p.round(r,7,active?soft:hover);
+        p.text(title,box(x+9,10,width-18,17),11.5,active?pink:mid,true);
+        p.text(label,box(x+9,26,width-32,24),14,white,true);
+        p.text(L"▾",box(x+width-22,26,15,24),13,mid,true,centre);
+    };
+    selector(229,160,L"MESA",d.book.deskName,A::DeskMenu,d.tab==5);
+    selector(393,134,L"PERFIL",d.profile().name,A::Profile,d.tab==3);
     b.button(box(541,15,100,34),L"Desfazer",A::Undo,d.canUndo());
     b.button(box(649,15,92,34),L"Refazer",A::Redo,d.canRedo());
-    b.button(box(749,15,147,34),L"Versão anterior",A::UndoApplied,d.hasUndoApplied);
+    b.button(box(749,15,147,34),L"Capturas",A::TabPhotos,true,d.tab==7);
     b.button(box(916,15,122,34),L"Opções",A::TabOptions,true,d.tab==4);
     d.controls.push_back({box(1054,11,42,42),A::Close});
     if(d.hovered==A::Close)p.round(box(1054,11,42,42),7,hover);
     p.cross({1075,32},white,6);
     auto device=[&](double x,bool front) {
-        auto r=box(x,84,334,62);auto cmd=front?A::Front:A::Rear;d.controls.push_back({r,cmd});
+        auto r=box(x,84,223,62);auto cmd=front?A::Front:A::Rear;d.controls.push_back({r,cmd});
         auto& s=d.desk.get(front);
-        int count=0;for(auto& z:d.profile().items)if(z.front==front)++count;
-        p.round(r,10,d.front==front?soft:d.hovered==cmd?hover:panel,d.front==front?pink:line);
-        p.monitor(box(x+17,104,24,22),d.front==front?pink:sky);
-        p.text(front?L"TELA DO NOTEBOOK":L"MAPA DA MESA",box(x+55,92,237,19),12,mid,true);
-        p.text(dimensions(s.display)+L"   ·   "+num(count)+(count==1?L" zona":L" zonas"),
-               box(x+55,111,253,27),15,white,true);
-        if(d.front==front)p.dot({x+306,115},5,pink);
+        int count=0;for(auto& z:d.profile().items)if(z.front==front && z.extra.empty())++count;
+        bool active=d.front==front && d.surfaceId.empty() && d.tab!=6;
+        p.round(r,10,active?soft:d.hovered==cmd?hover:panel,active?pink:line);
+        p.monitor(box(x+13,105,22,20),active?pink:sky);
+        p.text(front?L"NOTEBOOK":L"MAPA DA MESA",box(x+46,92,163,19),12,mid,true);
+        p.text(dimensions(s.display)+L"  ·  "+num(count)+(count==1?L" zona":L" zonas"),
+               box(x+46,111,171,26),13.5,white,true);
     };
-    device(24,false);device(372,true);
+    device(24,false);device(255,true);
+    auto extra=box(486,84,220,62);
+    d.controls.push_back({extra,A::TabDocks});
+    bool showExtra=d.tab==6 || !d.surfaceId.empty();
+    p.round(extra,10,showExtra?soft:d.hovered==A::TabDocks?hover:panel,showExtra?pink:line);
+    p.monitor(box(500,105,22,20),showExtra?pink:sky);
+    p.text(L"TELAS EXTRAS",box(532,92,153,19),12,mid,true);
+    auto more=d.extraScreen();
+    auto qty=d.monitors().size()-2;
+    auto extraTitle=more?(qty>1?std::to_wstring(qty)+L" conectadas":more->name):W(L"Sem tela extra");
+    if(!d.surfaceId.empty())if(auto selected=findScreen(d.monitors(),d.surfaceId))
+        extraTitle=selected->name+L"  ·  "+std::to_wstring(d.shown().size())+L" zona(s)";
+    p.text(extraTitle,box(532,111,147,26),14,white,true);
+    p.text(L"›",box(678,96,18,36),21,mid,true,centre);
     auto invalid=d.validity();auto ok=invalid==Issue::Ok;
     p.round(box(24,162,682,490),12,panel,line);
-    b.button(box(41,176,109,34),L"Modelos   ▾",A::Presets);
-    b.button(box(157,176,68,34),L"Ímã",A::Magnetic,true,d.profile().magnets);
-    b.button(box(232,176,109,34),L"Tela cheia",A::Focus);
-    b.button(box(348,176,133,34),d.preview?L"Sair da prévia":L"Simular",A::Simulate,ok,bool(d.preview));
-    b.button(box(488,176,200,34),d.isDrawing()?L"Cancelar desenho":L"+ Desenhar zona",
-        A::DrawZone,true,d.isDrawing(),!d.isDrawing());
+    b.button(box(41,176,175,34),L"Reconhecer minha mesa",A::Recognize,ok && !d.isDrawing(),false,true,13.5);
+    b.button(box(223,176,88,34),L"Modelos  ▾",A::Presets,true,false,false,13);
+    b.button(box(318,176,49,34),L"Ímã",A::Magnetic,true,d.profile().magnets,false,13);
+    b.button(box(374,176,76,34),L"Tela cheia",A::Focus,true,false,false,13);
+    b.button(box(457,176,76,34),d.preview?L"Sair":L"Simular",A::Simulate,ok,bool(d.preview),false,13);
+    b.button(box(540,176,148,34),d.isDrawing()?L"Cancelar desenho":L"+ Desenhar zona",
+        A::DrawZone,true,d.isDrawing(),false,13.5);
     d.map=fitMap({44,231,686,571},d.surface().display);
     canvas(p,d,d.map,false);
     W guidance=L"Clique no notebook ou em uma zona para mover e redimensionar.";
     W summary;
     if(d.preview) {
-        summary=(d.preview->blocked?L"Limite":d.preview->onFront()?L"Notebook":L"Tela de trás")+
-            W(L"   ·   ")+std::to_wstring(d.preview->crossings)+L" passagem(ns)";
+        summary=d.preview->blocked?L"Limite":d.preview->onFront()?L"Notebook":L"Tela de trás";
+        if(auto visiting=d.preview->onExtra())for(auto& screen:d.monitors())
+            if(screen.area==visiting->guest)summary=L"Tela extra   ·   "+screen.name;
+        summary+=L"   ·   "+std::to_wstring(d.preview->crossings)+L" passagem(ns)";
         guidance=L"Arraste o ponto verde ou use as setas. Pressione P para voltar.";
     } else if(d.isDrawing()) {
         summary=d.drawingNotebook()?L"Desenhe a posição do notebook":d.drawingBlock()?L"Novo bloqueio":L"Nova zona";
@@ -384,42 +531,61 @@ void paintStudio(Gdiplus::Graphics& g,Draft& d,double scale) {
             auto tint=resolve(z,d.profile(),d.desk).valid()?z.color:warning;
             p.round(r,6,on?0x353445:d.hovered==key?hover:card,on?tint:line,on?1.8f:1.f);
             p.text(std::to_wstring(i+1),r,13.5,tint,true,centre);
-            if(d.hovered==key)guidance=z.name+(z.front?W(L"  ·  Notebook"):W(L"  ·  Atrás"));
+            if(d.hovered==key) {
+                W screen=z.front?L"Notebook":L"Atrás";
+                if(!z.extra.empty()) {
+                    auto ext=findScreen(d.monitors(),z.extra);
+                    screen=ext?ext->name:L"Desconectada";
+                }
+                guidance=z.name+L"  ·  "+screen;
+            }
         }
         bool over=d.hovered>=A::QuickZone;
         p.text(over?guidance:L"Tab alterna a seleção",box(518,610,168,30),12.3,mid,false,farEnd);
     }
     p.round(box(724,84,372,568),12,panel,line);
     p.round(box(740,99,340,42),9,bg);
-    Text tabs[]={L"Seleção",L"Cursor",L"Encaixe",L"Perfis"};
-    for(int j=0;j<4;++j) {
-        auto r=box(744+83*j,103,82,34);
-        auto cmd=A(int(A::TabZone)+j);
+    Text tabs[]={L"Seleção",L"Cursor",L"Encaixe",L"Perfis",L"Mesas"};
+    for(int j=0;j<5;++j) {
+        auto r=box(744+66.5*j,103,65.5,34);
+        auto cmd=j==4?A::TabDesks:A(int(A::TabZone)+j);
         d.controls.push_back({r,cmd});
-        if(j==d.tab || d.hovered==cmd) p.round(r,6,j==d.tab?hover:card);
-        p.text(tabs[j],r,13.5,j==d.tab?white:mid,true,centre);
+        bool active=int(cmd)-int(A::TabZone)==d.tab;
+        if(active || d.hovered==cmd) p.round(r,6,active?hover:card);
+        p.text(tabs[j],r,13,active?white:mid,true,centre);
     }
     if(!d.tab && d.isPhysical())objectTab(b);
     else if(!d.tab)zoneTab(b);
     else if(d.tab==1)cursorTab(b);
     else if(d.tab==2)layoutTab(b);
     else if(d.tab==3)profilesTab(b);
+    else if(d.tab==5)desksTab(b);
+    else if(d.tab==6)docksTab(b);
+    else if(d.tab==7)photosTab(b);
     else optionsTab(b);
     p.fill(box(0,670,1120,74),panel);p.stroke({0,670},{1120,670},line);
     auto conflicts=problems(d.profile(),d.desk);
     p.dot({31,697},4,!ok || conflicts?warning:d.wasActive?green:mid);
-    W notice=d.wasActive?L"O cursor e o encaixe voltam ao fechar a mesa.":L"Motor suspenso durante a edição.";
-    if(!d.profile().enabled && d.wasActive)notice=L"Este perfil mantém o encaixe desligado.";
-    if(d.liveKeys!=d.setup.prefs.keys)notice=L"Ao aplicar novos atalhos, o motor ficará suspenso.";
-    if(conflicts)notice=std::to_wstring(conflicts)+L" zona(s) em conflito. O desenho será preservado.";
+    bool start=d.primary()==A::ApplyAndStart;
+    W notice=d.wasActive?L"Salve para voltar a usar a mesa.":L"Posicione o notebook e ajuste as zonas no mapa.";
+    if(d.tab==6 && d.extraScreen())notice=L"Confira a borda da TV. A linha verde indica a passagem.";
+    if(d.tab==5)notice=L"Salvar define a mesa selecionada como padrão.";
+    if(d.tab==7)notice=L"Salve e ative a mesa para usar os atalhos de foto.";
+    if(d.preview)notice=L"Simulação ativa. Arraste o ponto verde. P para sair.";
+    if(!d.profile().enabled)notice=L"Este perfil usa só o cursor. Ative as zonas em Encaixe.";
+    if(!d.confirmed)notice=L"Atalho indisponível. Escolha outro em Opções.";
+    if(d.liveKeys!=d.setup.prefs.keys)notice=L"Salve os atalhos e reative pela bandeja.";
+    if(conflicts)notice=std::to_wstring(conflicts)+L" zona(s) sem espaço. O desenho será preservado.";
     if(!ok)notice=issueText(invalid);
-    p.text(notice,box(43,683,585,26),14,!ok||conflicts?warning:white,true);
-    W tip=d.confirmed?L"Emergência confirmada   ·   ":L"Confirme a emergência para testar   ·   ";
-    if(d.wasActive && !d.confirmed)tip=L"Suspender sem retomar   ·   ";
-    p.text(tip+chordName(d.liveKeys.stop),box(43,706,575,23),13,mid);
-    b.button(box(627,686,147,42),L"Teste real 15 s",A::Trial,ok && d.confirmed && d.liveKeys==d.setup.prefs.keys && !d.preview && !d.isDrawing());
+    p.text(notice,box(43,683,572,26),14,!ok||conflicts||!d.confirmed?warning:white,true);
+    p.text(L"Pausa de emergência   ·   "+chordName(d.liveKeys.stop),box(43,706,563,23),13,mid);
+    const bool valid=ok && !d.isDrawing();
+    if(start)b.button(box(627,686,147,42),L"Só salvar",A::Apply,valid);
+    else if(d.tab!=1 && d.canStart())
+        b.button(box(627,686,147,42),L"Testar 15 s",A::Trial,valid && !d.preview);
     b.button(box(793,686,121,42),L"Cancelar",A::Cancel);
-    b.button(box(925,686,171,42),L"Aplicar tudo",A::Apply,ok && !d.isDrawing(),false,true);
+    b.button(box(925,686,171,42),start?L"Salvar e ativar":
+        (d.wasActive && d.canStart()?L"Salvar e voltar":L"Salvar"),d.primary(),valid,false,true);
     g.Restore(snap);
 }
 void paintCanvas(Gdiplus::Graphics& g,Draft& d,int w,int h) {

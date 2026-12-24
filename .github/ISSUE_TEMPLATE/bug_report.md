@@ -1,6 +1,6 @@
 ---
 name: "Relatar um problema / Bug report"
-about: "Cursor, editor, encaixe ou perfis / Cursor, editor, snapping or profiles"
+about: "Telas, mouse, zonas ou capturas / Displays, pointer, zones or captures"
 ---
 
 ## O que aconteceu? / What happened?
@@ -19,6 +19,7 @@ about: "Cursor, editor, encaixe ou perfis / Cursor, editor, snapping or profiles
 - Versão do Windows / Windows version
 - Resolução e escala aproximadas / Approximate resolutions and scaling
 - Borda e sentido, ou aplicativo e zona / Edge and direction, or app and zone
+- Para fotos, informe modo e atalho / For screenshots, list mode and shortcut
 - Acontece também no simulador? / Can you reproduce it in the simulator?
 
 <!-- Use medidas fictícias. Não publique JSON pessoal, logs brutos, fotos da mesa ou capturas do seu desktop. -->

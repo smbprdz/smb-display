@@ -28,6 +28,52 @@ void terminalPermissions() {
     CHECK(!terminalPeer(true,true,high,high+1,true,true));
     CHECK(!terminalPeer(false,false,normal,normal,false,true));
 }
+void terminalFamilies() {
+    CHECK(terminalIdentity(L"CASCADIA_HOSTING_WINDOW_CLASS",L"WindowsTerminal.exe"));
+    CHECK(terminalIdentity(L"CASCADIA_HOSTING_WINDOW_CLASS",L"WINDOWSTERMINALPREVIEW.EXE"));
+    CHECK(terminalIdentity(L"ConsoleWindowClass",L"conhost.exe"));
+    CHECK(terminalIdentity(L"ConsoleWindowClass",L"OpenConsole.exe"));
+    CHECK(terminalIdentity(L"mintty",L"mintty.exe"));
+    CHECK(terminalIdentity(L"Alacritty",L"alacritty.exe"));
+    CHECK(terminalIdentity(L"org.wezfurlong.wezterm",L"wezterm-gui.exe"));
+    CHECK(!terminalIdentity(L"ConsoleWindowClass",L"WindowsTerminal.exe"));
+    CHECK(!terminalIdentity(L"#32770",L"conhost.exe"));
+    CHECK(!terminalIdentity(L"PseudoConsoleWindow",L"pwsh.exe"));
+    CHECK(!terminalIdentity(L"CASCADIA_HOSTING_WINDOW_CLASS",L"WindowsTerminal.exe.bak"));
+    CHECK(!terminalIdentity(L"other",L"unknown.exe"));
+}
+void dragReleaseOrder() {
+    DropCapture input;
+    DropSample down{{-300.5,-1010.5},125,MOD_SHIFT,false};
+    input.record(down);
+    CHECK(!input.finish(130));
+    input.listen();
+    CHECK(input.watching());
+    input.record(down);
+    CHECK(!input.watching());
+    input.record({{0,0},140,0,false});
+    auto released=input.finish(171);
+    CHECK(released && released->point==down.point);
+    CHECK(dropModifier(Modifier::Shift,released,false));
+    CHECK(!dropModifier(Modifier::Alt,released,true));
+    CHECK(!dropModifier(Modifier::Ctrl,released,true));
+    CHECK(dropModifier(Modifier::None,released,false));
+    CHECK(!input.finish(190));
+    input.listen();input.record({{100,200},200,0,false});
+    CHECK(!dropModifier(Modifier::Shift,input.finish(245),true));
+    CHECK(dropModifier(Modifier::Shift,{},true));
+    input.listen();input.record({{200,400},210,MOD_SHIFT,true});
+    auto cancel=input.finish(240);CHECK(cancel && cancel->cancelled);
+    CHECK(!dropModifier(Modifier::None,cancel,true));
+    input.listen();input.record(down);
+    CHECK(!input.finish(1000));
+    input.listen();input.record({{2,-309},0xfffffffe,MOD_ALT|MOD_CONTROL,false});
+    auto wrapped=input.finish(5);
+    CHECK(wrapped && dropModifier(Modifier::Ctrl,wrapped,false));
+    CHECK(dropModifier(Modifier::Alt,wrapped,false));
+    input.listen();input.record(down);input.listen();CHECK(!input.finish(130));
+    CHECK(!input.watching());
+}
 void terminalGrid() {
     Rect area{1200,-950,2400,-40},ideal{1206,-944,2392,-48};
     Surface screen{{-1280,-2200,2400,0},{-1280,-2200,2400,-40},{{0,-970,1200,0}}};
@@ -115,6 +161,8 @@ void nativePlacement() {
     HintWindows hints;
     hints.show(d,p,1,false);CHECK(hints.count()==3);
     hints.show(d,p,2,false);CHECK(hints.count()==3);
+    hints.show(d,p,2,false,true);CHECK(hints.count()==3);
+    hints.show(d,p,2,false,false);CHECK(hints.count()==3);
     hints.clear();CHECK(hints.count()==0);
     d.displays[0].holes.push_back({-950,-1000,-500,-10});
     hints.show(d,p,0,false);CHECK(hints.count()==2);
@@ -175,4 +223,4 @@ void workerPlacement() {
     CHECK(!IsWindowVisible(worker.w));
 }
 }
-void snapTests() {RUN(terminalPermissions);RUN(terminalGrid);RUN(dragDecisions);RUN(restoreGeometry);RUN(nativePlacement);RUN(workerPlacement);}
+void snapTests() {RUN(terminalPermissions);RUN(terminalFamilies);RUN(dragReleaseOrder);RUN(terminalGrid);RUN(dragDecisions);RUN(restoreGeometry);RUN(nativePlacement);RUN(workerPlacement);}
